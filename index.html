@@ -1,104 +1,178 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>8-Börsen Funding-Radar</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-</head>
-<body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-8 font-sans">
-    <div class="max-w-6xl mx-auto">
-        <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
-            <div>
-                <h1 class="text-2xl md:text-3xl font-bold text-emerald-400">8-Börsen Funding-Radar (OI > 2 Mio. $)</h1>
-                <p class="text-slate-400 text-sm mt-1">Hyperliquid • Bybit • Aster • Lighter • Extended • Variational • Bitget • XT.com</p>
-                <p class="text-slate-500 text-xs mt-1">Letzter automatischer 4h-Scan: <span id="last-update" class="text-white font-semibold">Lädt...</span></p>
-            </div>
-            <div class="flex flex-wrap gap-2">
-                <button onclick="filterMode('ALL')" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-sm font-medium">Alle Top 100</button>
-                <button onclick="filterMode('STABIL')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-sm font-medium">Nur Stabile</button>
-                <button onclick="triggerRefresh()" id="refresh-btn" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg text-sm font-medium">Jetzt neu scannen</button>
-            </div>
-        </div>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lolos Funding Arbitrage</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 16px; }
+    .container { max-width: 1200px; margin: 0 auto; }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+    h1 { font-size: 1.4rem; margin: 0; }
+    .meta { font-size: 0.9rem; color: #94a3b8; }
+    button.refresh { background: #2563eb; color: white; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+    button.refresh:disabled { opacity: 0.6; cursor: wait; }
 
-        <div class="bg-slate-900 rounded-xl border border-slate-800 overflow-x-auto shadow-xl">
-            <table class="w-full text-left border-collapse">
-                <thead>
-                    <tr class="border-b border-slate-800 text-slate-400 text-xs uppercase bg-slate-900/50">
-                        <th class="p-4">#</th>
-                        <th class="p-4">Coin</th>
-                        <th class="p-4">Open Interest</th>
-                        <th class="p-4">Spread (APR)</th>
-                        <th class="p-4">LONG gehen auf</th>
-                        <th class="p-4">SHORT gehen auf</th>
-                        <th class="p-4">Stabilitäts-Check</th>
-                    </tr>
-                </thead>
-                <tbody id="table-body" class="divide-y divide-slate-800/60 text-sm">
-                    <tr><td colspan="7" class="p-8 text-center text-slate-500">Scanne alle 8 Börsen...</td></tr>
-                </tbody>
-            </table>
-        </div>
+    .venues-box { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; margin-bottom: 16px; }
+    .venues-title { font-size: 0.85rem; color: #94a3b8; margin-bottom: 8px; display: flex; justify-content: space-between; }
+    .venues-list { display: flex; flex-wrap: wrap; gap: 8px; }
+    .venue-chip {
+      padding: 7px 12px; border-radius: 999px; border: 1px solid #475569;
+      background: #0f172a; color: #94a3b8; font-size: 0.85rem; font-weight: 600; cursor: pointer; user-select: none;
+    }
+    .venue-chip.active { background: #0284c7; border-color: #38bdf8; color: #ffffff; }
+    .warn { color: #fbbf24; font-size: 0.85rem; margin-top: 8px; display: none; }
+
+    .table-wrap { overflow-x: auto; background: #1e293b; border-radius: 10px; border: 1px solid #334155; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #334155; white-space: nowrap; }
+    th { background: #0f172a; color: #94a3b8; font-weight: 600; }
+    .pos { color: #4ade80; font-weight: 600; }
+    .neg { color: #f87171; font-weight: 600; }
+    .badge { padding: 3px 8px; border-radius: 6px; font-size: 0.78rem; font-weight: 700; }
+    .stabil { background: #14532d; color: #86efac; }
+    .aufbau { background: #1e3a8a; color: #93c5fd; }
+    .neu { background: #334155; color: #cbd5e1; }
+    .unruhig { background: #7f1d1d; color: #fca5a5; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1>Funding Rate Arbitrage (Top 100)</h1>
+        <div class="meta" id="ts">Lade Daten...</div>
+      </div>
+      <button class="refresh" id="refreshBtn" onclick="triggerRefresh()">Jetzt neu scannen</button>
     </div>
 
-    <script>
-        let allData = [];
-        let currentFilter = 'ALL';
+    <div class="venues-box">
+      <div class="venues-title">
+        <span>Aktive Börsen (min. 2 müssen eingeschaltet sein):</span>
+        <span id="countInfo">8 / 8 aktiv • 0 Treffer</span>
+      </div>
+      <div class="venues-list" id="venuesList"></div>
+      <div class="warn" id="warnMsg">Mindestens 2 Börsen müssen eingeschaltet bleiben.</div>
+    </div>
 
-        async function loadData() {
-            const res = await fetch('/api/data');
-            const json = await res.json();
-            document.getElementById('last-update').innerText = json.timestamp;
-            allData = json.data;
-            renderTable();
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Coin</th>
+            <th>Spread APR</th>
+            <th>Long (Günstig)</th>
+            <th>Short (Teuer)</th>
+            <th>Paar OI</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const ALL_VENUES = ["Bybit", "Hyperliquid", "Bitget", "XT.com", "Aster", "Lighter", "Extended", "Variational"];
+    const STORAGE_KEY = "lolos_selected_venues_v1";
+
+    let selectedVenues = (() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (Array.isArray(saved) && saved.length >= 2) {
+          return saved.filter(v => ALL_VENUES.includes(v));
         }
+      } catch (e) {}
+      return [...ALL_VENUES];
+    })();
 
-        function filterMode(mode) {
-            currentFilter = mode;
-            renderTable();
+    function renderVenueChips() {
+      const box = document.getElementById("venuesList");
+      box.innerHTML = "";
+      ALL_VENUES.forEach(v => {
+        const chip = document.createElement("div");
+        const isActive = selectedVenues.includes(v);
+        chip.className = "venue-chip" + (isActive ? " active" : "");
+        chip.textContent = (isActive ? "✓ " : "✕ ") + v;
+        chip.onclick = () => toggleVenue(v);
+        box.appendChild(chip);
+      });
+    }
+
+    function toggleVenue(v) {
+      const warn = document.getElementById("warnMsg");
+      if (selectedVenues.includes(v)) {
+        if (selectedVenues.length <= 2) {
+          warn.style.display = "block";
+          return;
         }
+        selectedVenues = selectedVenues.filter(x => x !== v);
+      } else {
+        selectedVenues.push(v);
+      }
+      warn.style.display = "none";
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(selectedVenues));
+      renderVenueChips();
+      loadData();
+    }
 
-        async function triggerRefresh() {
-            const btn = document.getElementById('refresh-btn');
-            btn.innerText = "Scannt 8 Börsen...";
-            btn.disabled = true;
-            await fetch('/api/refresh', { method: 'POST' });
-            await loadData();
-            btn.innerText = "Jetzt neu scannen";
-            btn.disabled = false;
-        }
+    function badgeClass(status) {
+      if (status.startsWith("STABIL")) return "stabil";
+      if (status.startsWith("AUFBAU")) return "aufbau";
+      if (status.startsWith("UNRUHIG")) return "unruhig";
+      return "neu";
+    }
 
-        function renderTable() {
-            const tbody = document.getElementById('table-body');
-            const filtered = currentFilter === 'STABIL' 
-                ? allData.filter(d => d.status === 'STABIL') 
-                : allData;
+    function fmtUsd(val) {
+      if (val >= 1e9) return "$" + (val / 1e9).toFixed(2) + "B";
+      if (val >= 1e6) return "$" + (val / 1e6).toFixed(2) + "M";
+      return "$" + Math.round(val).toLocaleString("de-CH");
+    }
 
-            if (filtered.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-400">Keine Coins für diesen Filter gefunden (warte auf den 2. 4h-Zyklus für die Stabilitätsprüfung oder klicke oben auf „Alle Top 100“).</td></tr>`;
-                return;
-            }
+    async function loadData() {
+      const query = encodeURIComponent(selectedVenues.join(","));
+      const res = await fetch(`/api/data?venues=${query}`);
+      const json = await res.json();
 
-            tbody.innerHTML = filtered.map((row, idx) => {
-                const isStable = row.status === 'STABIL';
-                const badgeClass = isStable 
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' 
-                    : (row.status.includes('NEU') ? 'bg-blue-500/20 text-blue-300 border-blue-500/30' : 'bg-amber-500/20 text-amber-300 border-amber-500/30');
+      document.getElementById("ts").textContent = "Letzter Scan: " + (json.timestamp || "-");
+      const rows = json.data || [];
+      document.getElementById("countInfo").textContent = `${selectedVenues.length} / ${ALL_VENUES.length} aktiv • Top ${rows.length}`;
 
-                return `
-                <tr class="hover:bg-slate-800/40 transition">
-                    <td class="p-4 text-slate-500">${idx + 1}</td>
-                    <td class="p-4 font-bold text-white">${row.coin}</td>
-                    <td class="p-4 text-slate-300">$${Math.round(row.oi).toLocaleString('de-CH')}</td>
-                    <td class="p-4 font-bold text-emerald-400">${row.spread.toFixed(1)}%</td>
-                    <td class="p-4"><span class="px-2.5 py-1 rounded bg-emerald-950 text-emerald-400 border border-emerald-800/50 font-medium">${row.long_venue} (${row.long_apr.toFixed(1)}%)</span></td>
-                    <td class="p-4"><span class="px-2.5 py-1 rounded bg-rose-950 text-rose-400 border border-rose-800/50 font-medium">${row.short_venue} (${row.short_apr.toFixed(1)}%)</span></td>
-                    <td class="p-4"><span class="px-2.5 py-1 rounded-full text-xs border ${badgeClass}">${row.status}</span></td>
-                </tr>`;
-            }).join('');
-        }
+      const tbody = document.getElementById("tbody");
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="7">Keine Paare mit > $2M Paar-OI für die gewählten Börsen gefunden.</td></tr>`;
+        return;
+      }
 
-        loadData();
-    </script>
+      tbody.innerHTML = rows.map((r, i) => `
+        <tr>
+          <td>${i + 1}</td>
+          <td><strong>${r.coin}</strong></td>
+          <td class="pos">${r.spread.toFixed(1)}%</td>
+          <td>${r.long_venue} (<span class="${r.long_apr < 0 ? 'pos' : 'neg'}">${r.long_apr.toFixed(1)}%</span>)</td>
+          <td>${r.short_venue} (<span class="${r.short_apr > 0 ? 'pos' : 'neg'}">${r.short_apr.toFixed(1)}%</span>)</td>
+          <td>${fmtUsd(r.oi)}</td>
+          <td><span class="badge ${badgeClass(r.status)}">${r.status}</span></td>
+        </tr>
+      `).join("");
+    }
+
+    async function triggerRefresh() {
+      const btn = document.getElementById("refreshBtn");
+      btn.disabled = true;
+      btn.textContent = "Scanne 8 Börsen...";
+      try {
+        await fetch("/api/refresh", { method: "POST" });
+        await loadData();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Jetzt neu scannen";
+      }
+    }
+
+    renderVenueChips();
+    loadData();
+  </script>
 </body>
 </html>
