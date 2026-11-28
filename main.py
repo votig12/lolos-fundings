@@ -1,15 +1,19 @@
 import os
+import json
 import sqlite3
 import requests
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse
 from apscheduler.schedulers.background import BackgroundScheduler
 
 app = FastAPI()
 DB_PATH = "funding_history.db"
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+MIN_MCAP_USD = 80_000_000
+ALL_VENUES = ["Bybit", "Hyperliquid", "Bitget", "XT.com", "Aster", "Lighter", "Extended", "Variational"]
+
 
 def init_db():
     conn = sqlite3.connect(DB_PATH)
@@ -24,11 +28,18 @@ def init_db():
             long_venue TEXT,
             long_apr REAL,
             short_venue TEXT,
-            short_apr REAL
+            short_apr REAL,
+            venue_rates TEXT
         )
     ''')
+    # Falls die Tabelle schon ohne venue_rates existiert: Spalte nachrüsten
+    c.execute("PRAGMA table_info(snapshots)")
+    cols = [row[1] for row in c.fetchall()]
+    if "venue_rates" not in cols:
+        c.execute("ALTER TABLE snapshots ADD COLUMN venue_rates TEXT")
     conn.commit()
     conn.close()
+
 
 def clean_symbol(sym):
     s = sym.upper()
@@ -39,7 +50,8 @@ def clean_symbol(sym):
         s = s[4:]
     return s
 
-# 1. BYBIT (8h Standard -> * 3 * 365)
+
+# 1. BYBIT
 def fetch_bybit():
     data = {}
     try:
@@ -55,7 +67,8 @@ def fetch_bybit():
         print("Bybit Error:", e)
     return data
 
-# 2. HYPERLIQUID (1h -> * 24 * 365)
+
+# 2. HYPERLIQUID
 def fetch_hyperliquid():
     data = {}
     try:
@@ -70,7 +83,8 @@ def fetch_hyperliquid():
         print("Hyperliquid Error:", e)
     return data
 
-# 3. BITGET (8h Standard -> * 3 * 365)
+
+# 3. BITGET
 def fetch_bitget():
     data = {}
     try:
@@ -87,7 +101,8 @@ def fetch_bitget():
         print("Bitget Error:", e)
     return data
 
-# 4. XT.COM (8h Standard -> * 3 * 365)
+
+# 4. XT.COM
 def fetch_xt():
     data = {}
     try:
@@ -106,7 +121,8 @@ def fetch_xt():
         print("XT Error:", e)
     return data
 
-# 5. ASTER (8h/4h dynamisch über fundingInfo -> fallback 8h)
+
+# 5. ASTER
 def fetch_aster():
     data = {}
     try:
@@ -131,7 +147,7 @@ def fetch_aster():
     return data
 
 
-    # 6. LIGHTER (rate als Dezimalzahl für 8h -> * 3 * 365 * 100 für APR in %)
+# 6. LIGHTER (rate als 8h-Dezimalzahl -> * 3 * 365 * 100)
 def fetch_lighter():
     data = {}
     try:
@@ -146,7 +162,8 @@ def fetch_lighter():
         print("Lighter Error:", e)
     return data
 
-# 7. EXTENDED (1h -> * 24 * 365)
+
+# 7. EXTENDED
 def fetch_extended():
     data = {}
     try:
@@ -162,7 +179,8 @@ def fetch_extended():
         print("Extended Error:", e)
     return data
 
-# 8. VARIATIONAL (liefert annualized_rate bereits direkt als Dezimalzahl)
+
+# 8. VARIATIONAL
 def fetch_variational():
     data = {}
     try:
@@ -180,12 +198,12 @@ def fetch_variational():
         print("Variational Error:", e)
     return data
 
-# COINMARKETCAP MARKET CAPS (USD)
+
+# COINMARKETCAP MARKET CAPS
 def fetch_cmc_marketcaps(limit=500):
     mcaps = {}
     best_rank = {}
     api_key = os.getenv("CMC_API_KEY", "").strip()
-
     try:
         if api_key:
             url = "https://pro-api.coinmarketcap.com/v1/cryptocurrency/listings/latest"
@@ -208,14 +226,13 @@ def fetch_cmc_marketcaps(limit=500):
             rank = int(item.get("cmc_rank") or 999999)
             quote_usd = (item.get("quote") or {}).get("USD") or {}
             mcap = float(quote_usd.get("market_cap") or 0)
-
             if sym not in best_rank or rank < best_rank[sym]:
                 best_rank[sym] = rank
                 mcaps[sym] = mcap
     except Exception as e:
         print("CMC Error:", e)
-
     return mcaps
+
 
 def update_all_data():
     print(f"[{datetime.now()}] Starte 8-Börsen-Scan...")
@@ -249,44 +266,92 @@ def update_all_data():
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
-    c.execute("DELETE FROM snapshots WHERE timestamp = ?", (now_str,))
 
     for coin in all_coins:
         if not coin:
             continue
-
-        # Nur Coins mit > 50 Mio. USD Market Cap auf CoinMarketCap (falls CMC-Daten vorliegen)
-        if cmc_mcaps and cmc_mcaps.get(coin, 0) <= 80_000_000:
+        if cmc_mcaps and cmc_mcaps.get(coin, 0) <= MIN_MCAP_USD:
             continue
 
-        rates = {}
-        ois = {}
+        venue_map = {}
         for v_name, v_data in venues.items():
             if coin in v_data:
-                rates[v_name] = v_data[coin]["apr"]
-                ois[v_name] = float(v_data[coin].get("oi") or 0.0)
+                venue_map[v_name] = {
+                    "apr": v_data[coin]["apr"],
+                    "oi": float(v_data[coin].get("oi") or 0.0)
+                }
 
-        # Nur Coins mit mindestens 2 Börsen und > 2 Mio. USD OI auf den beiden Trade-Börsen
-        if len(rates) >= 2:
-            short_venue = max(rates, key=rates.get)
-            long_venue = min(rates, key=rates.get)
-            spread = rates[short_venue] - rates[long_venue]
+        if len(venue_map) >= 2:
+            short_venue = max(venue_map, key=lambda k: venue_map[k]["apr"])
+            long_venue = min(venue_map, key=lambda k: venue_map[k]["apr"])
+            spread = venue_map[short_venue]["apr"] - venue_map[long_venue]["apr"]
+            pair_oi = venue_map[long_venue]["oi"] + venue_map[short_venue]["oi"]
 
-            long_oi = ois.get(long_venue, 0.0)
-            short_oi = ois.get(short_venue, 0.0)
-            pair_oi = long_oi + short_oi
-
-            if pair_oi > 2_000_000:
-                c.execute('''
-                    INSERT INTO snapshots (timestamp, coin, oi_usd, spread_apr, long_venue, long_apr, short_venue, short_apr)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ''', (now_str, coin, pair_oi, spread, long_venue, rates[long_venue], short_venue, rates[short_venue]))
+            c.execute('''
+                INSERT INTO snapshots (timestamp, coin, oi_usd, spread_apr, long_venue, long_apr, short_venue, short_apr, venue_rates)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (
+                now_str,
+                coin,
+                pair_oi,
+                spread,
+                long_venue,
+                venue_map[long_venue]["apr"],
+                short_venue,
+                venue_map[short_venue]["apr"],
+                json.dumps(venue_map)
+            ))
 
     conn.commit()
     conn.close()
     print("8-Börsen-Scan abgeschlossen.")
 
-def get_latest_analyzed():
+
+def eval_pair_for_venues(row, active_set):
+    _, ts, coin, oi_legacy, spread_legacy, l_ven_legacy, l_apr_legacy, s_ven_legacy, s_apr_legacy, venue_rates_json = row
+    if venue_rates_json:
+        try:
+            v_map = json.loads(venue_rates_json)
+            filtered = {k: v for k, v in v_map.items() if k in active_set}
+            if len(filtered) < 2:
+                return None
+            short_v = max(filtered, key=lambda k: filtered[k]["apr"])
+            long_v = min(filtered, key=lambda k: filtered[k]["apr"])
+            spread = filtered[short_v]["apr"] - filtered[long_v]["apr"]
+            pair_oi = float(filtered[long_v].get("oi", 0)) + float(filtered[short_v].get("oi", 0))
+            if pair_oi <= 2_000_000:
+                return None
+            return {
+                "coin": coin,
+                "oi": pair_oi,
+                "spread": spread,
+                "long_venue": long_v,
+                "long_apr": filtered[long_v]["apr"],
+                "short_venue": short_v,
+                "short_apr": filtered[short_v]["apr"]
+            }
+        except Exception:
+            pass
+
+    # Fallback für ältere Snapshots ohne venue_rates
+    if l_ven_legacy in active_set and s_ven_legacy in active_set and oi_legacy > 2_000_000:
+        return {
+            "coin": coin,
+            "oi": oi_legacy,
+            "spread": spread_legacy,
+            "long_venue": l_ven_legacy,
+            "long_apr": l_apr_legacy,
+            "short_venue": s_ven_legacy,
+            "short_apr": s_apr_legacy
+        }
+    return None
+
+
+def get_latest_analyzed(selected_venues):
+    active_set = set(selected_venues)
+    if len(active_set) < 2:
+        return [], "Bitte mindestens 2 Börsen aktivieren"
+
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute("SELECT DISTINCT timestamp FROM snapshots ORDER BY id DESC LIMIT 1")
@@ -296,46 +361,59 @@ def get_latest_analyzed():
         return [], "Noch keine Daten"
 
     latest_ts = row[0]
-    c.execute("SELECT * FROM snapshots WHERE timestamp = ? ORDER BY spread_apr DESC LIMIT 200", (latest_ts,))
+    c.execute("SELECT * FROM snapshots WHERE timestamp = ?", (latest_ts,))
     latest_rows = c.fetchall()
 
-    results = []
+    candidates = []
     seen_coins = set()
     for r in latest_rows:
-        _, ts, coin, oi, spread, l_ven, l_apr, s_ven, s_apr = r
+        coin = r[2]
         if coin in seen_coins:
             continue
-        seen_coins.add(coin)
+        evaluated = eval_pair_for_venues(r, active_set)
+        if evaluated:
+            seen_coins.add(coin)
+            candidates.append(evaluated)
 
-        c.execute("SELECT long_venue, short_venue, spread_apr FROM snapshots WHERE coin = ? ORDER BY id DESC LIMIT 6", (coin,))
-        hist = c.fetchall()
+    # Nach Spread sortieren und Top 100 nehmen
+    candidates.sort(key=lambda x: x["spread"], reverse=True)
+    top_100 = candidates[:100]
 
-        flips = sum(1 for h_l, h_s, _ in hist if h_l != l_ven or h_s != s_ven)
+    results = []
+    for item in top_100:
+        coin = item["coin"]
+        l_ven = item["long_venue"]
+        s_ven = item["short_venue"]
+        spread = item["spread"]
 
-        if len(hist) < 2:
+        c.execute("SELECT * FROM snapshots WHERE coin = ? ORDER BY id DESC LIMIT 12", (coin,))
+        raw_hist = c.fetchall()
+
+        valid_hist = []
+        for h_row in raw_hist:
+            ev = eval_pair_for_venues(h_row, active_set)
+            if ev:
+                valid_hist.append(ev)
+            if len(valid_hist) == 6:
+                break
+
+        flips = sum(1 for h in valid_hist if h["long_venue"] != l_ven or h["short_venue"] != s_ven)
+
+        if len(valid_hist) < 2:
             status = "NEU (Beobachten)"
-        elif len(hist) < 6:
-            status = f"AUFBAU ({len(hist)}/6 Scans)"
+        elif len(valid_hist) < 6:
+            status = f"AUFBAU ({len(valid_hist)}/6 Scans)"
         elif flips == 0 and spread > 25:
             status = "STABIL"
         else:
             status = f"UNRUHIG ({flips}x Wechsel)"
 
-        results.append({
-            "coin": coin,
-            "oi": oi,
-            "spread": spread,
-            "long_venue": l_ven,
-            "long_apr": l_apr,
-            "short_venue": s_ven,
-            "short_apr": s_apr,
-            "status": status
-        })
-        if len(results) >= 100:
-            break
+        item["status"] = status
+        results.append(item)
 
     conn.close()
     return results, latest_ts
+
 
 @app.on_event("startup")
 def startup_event():
@@ -345,15 +423,21 @@ def startup_event():
     scheduler.add_job(update_all_data, 'interval', hours=4)
     scheduler.start()
 
+
 @app.get("/", response_class=HTMLResponse)
 def read_root():
     with open("index.html", "r", encoding="utf-8") as f:
         return f.read()
 
+
 @app.get("/api/data")
-def api_data():
-    rows, ts = get_latest_analyzed()
+def api_data(venues: str = Query(default=",".join(ALL_VENUES))):
+    selected = [v.strip() for v in venues.split(",") if v.strip() in ALL_VENUES]
+    if len(selected) < 2:
+        return {"timestamp": "Bitte mindestens 2 Börsen auswählen", "data": [], "error": "MIN_2_VENUES"}
+    rows, ts = get_latest_analyzed(selected)
     return {"timestamp": ts, "data": rows}
+
 
 @app.post("/api/refresh")
 def manual_refresh():
