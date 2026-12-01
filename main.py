@@ -14,6 +14,17 @@ HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 MIN_MCAP_USD = 80_000_000
 ALL_VENUES = ["Bybit", "Hyperliquid", "Bitget", "XT.com", "Aster", "Lighter", "Extended", "Variational", "MEXC"]
 
+# Bekannte Aktien- / Index- / Rohstoff-Perp-Ticker (z.B. Hyperliquid HIP-3, Extended, Variational, Lighter)
+STOCK_TICKERS = {
+    "AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "GOOGL", "GOOG", "META", "NFLX",
+    "AMD", "INTC", "PLTR", "COIN", "MSTR", "HOOD", "GME", "AMC", "BABA",
+    "NIO", "RIVN", "UBER", "ABNB", "SHOP", "SQ", "PYPL", "CRM", "ORCL",
+    "AVGO", "QCOM", "ARM", "SMCI", "TSM", "ASML", "MU", "SNOW", "CRWD",
+    "BA", "DIS", "KO", "PEP", "MCD", "NKE", "JPM", "GS", "V", "MA",
+    "BRK", "XOM", "CVX", "LLY", "UNH", "PFE", "MRNA", "SPX", "SPY",
+    "NDX", "QQQ", "DJI", "IWM", "RUT", "GOLD", "XAU", "SILVER", "XAG", "OIL", "WTI", "BRENT"
+}
+
 
 def init_db():
     conn = sqlite3.connect(DB_PATH)
@@ -41,7 +52,10 @@ def init_db():
 
 
 def clean_symbol(sym):
-    s = sym.upper()
+    s = sym.upper().strip()
+    # HIP-3 / DEX-Präfixe wie "XYZ:NVDA" oder "FLX:TSLA" bereinigen
+    if ":" in s:
+        s = s.split(":")[-1]
     for suffix in ["-PERP", "_PERP", "-USD", "_USD", "-USDT", "_USDT", "USDT", "USDC", "-USDC", "_USDC"]:
         if s.endswith(suffix):
             s = s[:-len(suffix)]
@@ -67,7 +81,7 @@ def fetch_bybit():
     return data
 
 
-# 2. HYPERLIQUID
+# 2. HYPERLIQUID (inkl. HIP-3 Perp-DEXs für Stocks falls vorhanden)
 def fetch_hyperliquid():
     data = {}
     try:
@@ -80,6 +94,34 @@ def fetch_hyperliquid():
             data[coin] = {"apr": fr_1h * 24 * 365 * 100, "oi": oi_coins * mark_px}
     except Exception as e:
         print("Hyperliquid Error:", e)
+
+    # HIP-3 Builder-Deployed Perp DEXs (z.B. xyz für Aktien-Perps auf Hyperliquid)
+    try:
+        dex_list = requests.post("https://api.hyperliquid.xyz/info", json={"type": "perpDexs"}, headers=HEADERS, timeout=10).json()
+        if isinstance(dex_list, list):
+            for dex in dex_list:
+                if not dex or not isinstance(dex, dict):
+                    continue
+                dex_name = dex.get("name")
+                if not dex_name:
+                    continue
+                dr = requests.post(
+                    "https://api.hyperliquid.xyz/info",
+                    json={"type": "metaAndAssetCtxs", "dex": dex_name},
+                    headers=HEADERS,
+                    timeout=10
+                ).json()
+                for meta, ctx in zip(dr[0]["universe"], dr[1]):
+                    coin = clean_symbol(meta["name"])
+                    fr_1h = float(ctx.get("funding") or 0)
+                    oi_coins = float(ctx.get("openInterest") or 0)
+                    mark_px = float(ctx.get("markPx") or 0)
+                    oi_usd = oi_coins * mark_px
+                    if coin not in data or oi_usd > data[coin]["oi"]:
+                        data[coin] = {"apr": fr_1h * 24 * 365 * 100, "oi": oi_usd}
+    except Exception as e:
+        print("Hyperliquid HIP-3 Error:", e)
+
     return data
 
 
@@ -263,6 +305,10 @@ def fetch_cmc_marketcaps(limit=500):
     return mcaps
 
 
+def is_stock_ticker(coin: str) -> bool:
+    return coin.upper() in STOCK_TICKERS
+
+
 def update_all_data():
     print(f"[{datetime.now()}] Starte 9-Börsen-Scan...")
     fetchers = {
@@ -284,7 +330,7 @@ def update_all_data():
 
         for name, fut in futures.items():
             venues[name] = fut.result()
-            print(f"  -> {name}: {len(venues[name])} Coins geladen")
+            print(f"  -> {name}: {len(venues[name])} Coins/Assets geladen")
 
         cmc_mcaps = cmc_future.result()
         print(f"  -> CoinMarketCap: {len(cmc_mcaps)} Symbole geladen")
@@ -300,8 +346,11 @@ def update_all_data():
     for coin in all_coins:
         if not coin:
             continue
-        if cmc_mcaps and cmc_mcaps.get(coin, 0) <= MIN_MCAP_USD:
-            continue
+
+        # Stocks durchlassen; Krypto auf CMC Market Cap > MIN_MCAP_USD prüfen
+        if not is_stock_ticker(coin):
+            if cmc_mcaps and cmc_mcaps.get(coin, 0) <= MIN_MCAP_USD:
+                continue
 
         venue_map = {}
         for v_name, v_data in venues.items():
@@ -339,6 +388,8 @@ def update_all_data():
 
 def eval_pair_for_venues(row, active_set):
     _, ts, coin, oi_legacy, spread_legacy, l_ven_legacy, l_apr_legacy, s_ven_legacy, s_apr_legacy, venue_rates_json = row
+    asset_type = "stock" if is_stock_ticker(coin) else "crypto"
+
     if venue_rates_json:
         try:
             v_map = json.loads(venue_rates_json)
@@ -353,6 +404,7 @@ def eval_pair_for_venues(row, active_set):
                 return None
             return {
                 "coin": coin,
+                "asset_type": asset_type,
                 "oi": pair_oi,
                 "spread": spread,
                 "long_venue": long_v,
@@ -366,6 +418,7 @@ def eval_pair_for_venues(row, active_set):
     if l_ven_legacy in active_set and s_ven_legacy in active_set and oi_legacy > 2_000_000:
         return {
             "coin": coin,
+            "asset_type": asset_type,
             "oi": oi_legacy,
             "spread": spread_legacy,
             "long_venue": l_ven_legacy,
@@ -376,7 +429,7 @@ def eval_pair_for_venues(row, active_set):
     return None
 
 
-def get_latest_analyzed(selected_venues):
+def get_latest_analyzed(selected_venues, asset_mode="crypto", sort_by="spread", sort_dir="desc"):
     active_set = set(selected_venues)
     if len(active_set) < 2:
         return [], "Bitte mindestens 2 Börsen aktivieren"
@@ -399,12 +452,20 @@ def get_latest_analyzed(selected_venues):
         coin = r[2]
         if coin in seen_coins:
             continue
+        if asset_mode == "crypto" and is_stock_ticker(coin):
+            continue
+        if asset_mode == "stocks" and not is_stock_ticker(coin):
+            continue
+
         evaluated = eval_pair_for_venues(r, active_set)
         if evaluated:
             seen_coins.add(coin)
             candidates.append(evaluated)
 
-    candidates.sort(key=lambda x: x["spread"], reverse=True)
+    # Sortieren nach Spread APR oder Paar OI
+    reverse = (sort_dir != "asc")
+    sort_key = "oi" if sort_by == "oi" else "spread"
+    candidates.sort(key=lambda x: x[sort_key], reverse=reverse)
     top_100 = candidates[:100]
 
     results = []
@@ -459,11 +520,16 @@ def read_root():
 
 
 @app.get("/api/data")
-def api_data(venues: str = Query(default=",".join(ALL_VENUES))):
+def api_data(
+    venues: str = Query(default=",".join(ALL_VENUES)),
+    asset_mode: str = Query(default="crypto"),
+    sort_by: str = Query(default="spread"),
+    sort_dir: str = Query(default="desc")
+):
     selected = [v.strip() for v in venues.split(",") if v.strip() in ALL_VENUES]
     if len(selected) < 2:
         return {"timestamp": "Bitte mindestens 2 Börsen auswählen", "data": [], "error": "MIN_2_VENUES"}
-    rows, ts = get_latest_analyzed(selected)
+    rows, ts = get_latest_analyzed(selected, asset_mode=asset_mode, sort_by=sort_by, sort_dir=sort_dir)
     return {"timestamp": ts, "data": rows}
 
 
