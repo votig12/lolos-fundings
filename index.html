@@ -13,20 +13,28 @@
     button.refresh { background: #2563eb; color: white; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; }
     button.refresh:disabled { opacity: 0.6; cursor: wait; }
 
-    .venues-box { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; margin-bottom: 16px; }
-    .venues-title { font-size: 0.85rem; color: #94a3b8; margin-bottom: 8px; display: flex; justify-content: space-between; }
-    .venues-list { display: flex; flex-wrap: wrap; gap: 8px; }
-    .venue-chip {
+    .controls-grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 16px; }
+    @media (min-width: 768px) {
+      .controls-grid { grid-template-columns: 1fr 1fr; }
+    }
+
+    .box { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+    .box-title { font-size: 0.85rem; color: #94a3b8; margin-bottom: 8px; display: flex; justify-content: space-between; }
+    .chip-list { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
       padding: 7px 12px; border-radius: 999px; border: 1px solid #475569;
       background: #0f172a; color: #94a3b8; font-size: 0.85rem; font-weight: 600; cursor: pointer; user-select: none;
     }
-    .venue-chip.active { background: #0284c7; border-color: #38bdf8; color: #ffffff; }
+    .chip.active { background: #0284c7; border-color: #38bdf8; color: #ffffff; }
+    .chip.active-purple { background: #7c3aed; border-color: #a78bfa; color: #ffffff; }
     .warn { color: #fbbf24; font-size: 0.85rem; margin-top: 8px; display: none; }
 
     .table-wrap { overflow-x: auto; background: #1e293b; border-radius: 10px; border: 1px solid #334155; }
     table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
     th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #334155; white-space: nowrap; }
     th { background: #0f172a; color: #94a3b8; font-weight: 600; }
+    th.sortable { cursor: pointer; color: #e2e8f0; }
+    th.sortable:hover { color: #38bdf8; }
     .pos { color: #4ade80; font-weight: 600; }
     .neg { color: #f87171; font-weight: 600; }
     .badge { padding: 3px 8px; border-radius: 6px; font-size: 0.78rem; font-weight: 700; }
@@ -34,6 +42,7 @@
     .aufbau { background: #1e3a8a; color: #93c5fd; }
     .neu { background: #334155; color: #cbd5e1; }
     .unruhig { background: #7f1d1d; color: #fca5a5; }
+    .stock-tag { background: #4c1d95; color: #ddd6fe; font-size: 0.7rem; padding: 2px 6px; border-radius: 4px; margin-left: 6px; vertical-align: middle; }
   </style>
 </head>
 <body>
@@ -46,13 +55,32 @@
       <button class="refresh" id="refreshBtn" onclick="triggerRefresh()">Jetzt neu scannen</button>
     </div>
 
-    <div class="venues-box">
-      <div class="venues-title">
+    <div class="box">
+      <div class="box-title">
         <span>Aktive Börsen (min. 2 müssen eingeschaltet sein):</span>
-        <span id="countInfo">9 / 9 aktiv • 0 Treffer</span>
+        <span id="countInfo">9 / 9 aktiv • Top 0</span>
       </div>
-      <div class="venues-list" id="venuesList"></div>
+      <div class="chip-list" id="venuesList"></div>
       <div class="warn" id="warnMsg">Mindestens 2 Börsen müssen eingeschaltet bleiben.</div>
+    </div>
+
+    <div class="controls-grid">
+      <div class="box" style="margin-bottom:0;">
+        <div class="box-title"><span>Asset-Filter:</span></div>
+        <div class="chip-list">
+          <div class="chip" id="mode-crypto" onclick="setAssetMode('crypto')">Nur Krypto</div>
+          <div class="chip" id="mode-all" onclick="setAssetMode('all')">Krypto + Stocks</div>
+          <div class="chip" id="mode-stocks" onclick="setAssetMode('stocks')">Nur Stocks</div>
+        </div>
+      </div>
+
+      <div class="box" style="margin-bottom:0;">
+        <div class="box-title"><span>Sortieren nach:</span></div>
+        <div class="chip-list">
+          <div class="chip" id="sort-spread" onclick="toggleSort('spread')">Spread APR</div>
+          <div class="chip" id="sort-oi" onclick="toggleSort('oi')">Paar OI</div>
+        </div>
+      </div>
     </div>
 
     <div class="table-wrap">
@@ -60,11 +88,11 @@
         <thead>
           <tr>
             <th>#</th>
-            <th>Coin</th>
-            <th>Spread APR</th>
+            <th>Asset</th>
+            <th class="sortable" onclick="toggleSort('spread')" id="th-spread">Spread APR ▼</th>
             <th>Long (Günstig)</th>
             <th>Short (Teuer)</th>
-            <th>Paar OI</th>
+            <th class="sortable" onclick="toggleSort('oi')" id="th-oi">Paar OI</th>
             <th>Status</th>
           </tr>
         </thead>
@@ -76,6 +104,7 @@
   <script>
     const ALL_VENUES = ["Bybit", "Hyperliquid", "Bitget", "XT.com", "Aster", "Lighter", "Extended", "Variational", "MEXC"];
     const STORAGE_KEY = "lolos_selected_venues_v2";
+    const PREFS_KEY = "lolos_view_prefs_v1";
 
     let selectedVenues = (() => {
       try {
@@ -87,17 +116,51 @@
       return [...ALL_VENUES];
     })();
 
-    function renderVenueChips() {
+    let prefs = (() => {
+      try {
+        const p = JSON.parse(localStorage.getItem(PREFS_KEY));
+        if (p && p.assetMode && p.sortBy && p.sortDir) return p;
+      } catch (e) {}
+      return { assetMode: "crypto", sortBy: "spread", sortDir: "desc" };
+    })();
+
+    function savePrefs() {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    }
+
+    function renderControls() {
+      // Börsen-Chips
       const box = document.getElementById("venuesList");
       box.innerHTML = "";
       ALL_VENUES.forEach(v => {
         const chip = document.createElement("div");
         const isActive = selectedVenues.includes(v);
-        chip.className = "venue-chip" + (isActive ? " active" : "");
+        chip.className = "chip" + (isActive ? " active" : "");
         chip.textContent = (isActive ? "✓ " : "✕ ") + v;
         chip.onclick = () => toggleVenue(v);
         box.appendChild(chip);
       });
+
+      // Asset-Mode-Chips
+      ["crypto", "all", "stocks"].forEach(m => {
+        const el = document.getElementById("mode-" + m);
+        el.className = "chip" + (prefs.assetMode === m ? " active-purple" : "");
+      });
+
+      // Sortier-Chips & Tabellen-Header
+      const arrow = prefs.sortDir === "desc" ? "▼" : "▲";
+      const sSpread = document.getElementById("sort-spread");
+      const sOi = document.getElementById("sort-oi");
+      const thSpread = document.getElementById("th-spread");
+      const thOi = document.getElementById("th-oi");
+
+      sSpread.className = "chip" + (prefs.sortBy === "spread" ? " active" : "");
+      sOi.className = "chip" + (prefs.sortBy === "oi" ? " active" : "");
+
+      sSpread.textContent = "Spread APR" + (prefs.sortBy === "spread" ? " " + arrow : "");
+      sOi.textContent = "Paar OI" + (prefs.sortBy === "oi" ? " " + arrow : "");
+      thSpread.textContent = "Spread APR" + (prefs.sortBy === "spread" ? " " + arrow : "");
+      thOi.textContent = "Paar OI" + (prefs.sortBy === "oi" ? " " + arrow : "");
     }
 
     function toggleVenue(v) {
@@ -113,7 +176,26 @@
       }
       warn.style.display = "none";
       localStorage.setItem(STORAGE_KEY, JSON.stringify(selectedVenues));
-      renderVenueChips();
+      renderControls();
+      loadData();
+    }
+
+    function setAssetMode(mode) {
+      prefs.assetMode = mode;
+      savePrefs();
+      renderControls();
+      loadData();
+    }
+
+    function toggleSort(field) {
+      if (prefs.sortBy === field) {
+        prefs.sortDir = prefs.sortDir === "desc" ? "asc" : "desc";
+      } else {
+        prefs.sortBy = field;
+        prefs.sortDir = "desc";
+      }
+      savePrefs();
+      renderControls();
       loadData();
     }
 
@@ -131,8 +213,13 @@
     }
 
     async function loadData() {
-      const query = encodeURIComponent(selectedVenues.join(","));
-      const res = await fetch(`/api/data?venues=${query}`);
+      const params = new URLSearchParams({
+        venues: selectedVenues.join(","),
+        asset_mode: prefs.assetMode,
+        sort_by: prefs.sortBy,
+        sort_dir: prefs.sortDir
+      });
+      const res = await fetch(`/api/data?${params.toString()}`);
       const json = await res.json();
 
       document.getElementById("ts").textContent = "Letzter Scan: " + (json.timestamp || "-");
@@ -141,14 +228,17 @@
 
       const tbody = document.getElementById("tbody");
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="7">Keine Paare mit > $2M Paar-OI für die gewählten Börsen gefunden.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7">Keine Paare mit > $2M Paar-OI für diese Filter gefunden.</td></tr>`;
         return;
       }
 
       tbody.innerHTML = rows.map((r, i) => `
         <tr>
           <td>${i + 1}</td>
-          <td><strong>${r.coin}</strong></td>
+          <td>
+            <strong>${r.coin}</strong>
+            ${r.asset_type === "stock" ? '<span class="stock-tag">STOCK</span>' : ''}
+          </td>
           <td class="pos">${r.spread.toFixed(1)}%</td>
           <td>${r.long_venue} (<span class="${r.long_apr < 0 ? 'pos' : 'neg'}">${r.long_apr.toFixed(1)}%</span>)</td>
           <td>${r.short_venue} (<span class="${r.short_apr > 0 ? 'pos' : 'neg'}">${r.short_apr.toFixed(1)}%</span>)</td>
@@ -171,7 +261,7 @@
       }
     }
 
-    renderVenueChips();
+    renderControls();
     loadData();
   </script>
 </body>
