@@ -12,7 +12,7 @@ app = FastAPI()
 DB_PATH = "funding_history.db"
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 MIN_MCAP_USD = 80_000_000
-ALL_VENUES = ["Bybit", "Hyperliquid", "Bitget", "XT.com", "Aster", "Lighter", "Extended", "Variational"]
+ALL_VENUES = ["Bybit", "Hyperliquid", "Bitget", "XT.com", "Aster", "Lighter", "Extended", "Variational", "MEXC"]
 
 
 def init_db():
@@ -32,7 +32,6 @@ def init_db():
             venue_rates TEXT
         )
     ''')
-    # Falls die Tabelle schon ohne venue_rates existiert: Spalte nachrüsten
     c.execute("PRAGMA table_info(snapshots)")
     cols = [row[1] for row in c.fetchall()]
     if "venue_rates" not in cols:
@@ -199,6 +198,36 @@ def fetch_variational():
     return data
 
 
+# 9. MEXC (USDT Perpetuals)
+def fetch_mexc():
+    data = {}
+    try:
+        c_sizes = {}
+        try:
+            det = requests.get("https://contract.mexc.com/api/v1/contract/detail", headers=HEADERS, timeout=10).json()
+            for d in det.get("data", []):
+                c_sizes[d.get("symbol")] = float(d.get("contractSize") or 1)
+        except Exception:
+            pass
+
+        r = requests.get("https://contract.mexc.com/api/v1/contract/ticker", headers=HEADERS, timeout=12).json()
+        for item in r.get("data", []):
+            sym = item.get("symbol", "")
+            if sym.endswith("_USDT"):
+                coin = clean_symbol(sym)
+                fr_8h = float(item.get("fundingRate") or 0)
+                hold_vol = float(item.get("holdVol") or 0)
+                price = float(item.get("lastPrice") or item.get("fairPrice") or 0)
+                c_size = c_sizes.get(sym, 1.0)
+                data[coin] = {
+                    "apr": fr_8h * 3 * 365 * 100,
+                    "oi": hold_vol * c_size * price
+                }
+    except Exception as e:
+        print("MEXC Error:", e)
+    return data
+
+
 # COINMARKETCAP MARKET CAPS
 def fetch_cmc_marketcaps(limit=500):
     mcaps = {}
@@ -235,7 +264,7 @@ def fetch_cmc_marketcaps(limit=500):
 
 
 def update_all_data():
-    print(f"[{datetime.now()}] Starte 8-Börsen-Scan...")
+    print(f"[{datetime.now()}] Starte 9-Börsen-Scan...")
     fetchers = {
         "Bybit": fetch_bybit,
         "Hyperliquid": fetch_hyperliquid,
@@ -244,11 +273,12 @@ def update_all_data():
         "Aster": fetch_aster,
         "Lighter": fetch_lighter,
         "Extended": fetch_extended,
-        "Variational": fetch_variational
+        "Variational": fetch_variational,
+        "MEXC": fetch_mexc
     }
 
     venues = {}
-    with ThreadPoolExecutor(max_workers=9) as executor:
+    with ThreadPoolExecutor(max_workers=10) as executor:
         futures = {name: executor.submit(fn) for name, fn in fetchers.items()}
         cmc_future = executor.submit(fetch_cmc_marketcaps, 500)
 
@@ -304,7 +334,7 @@ def update_all_data():
 
     conn.commit()
     conn.close()
-    print("8-Börsen-Scan abgeschlossen.")
+    print("9-Börsen-Scan abgeschlossen.")
 
 
 def eval_pair_for_venues(row, active_set):
@@ -333,7 +363,6 @@ def eval_pair_for_venues(row, active_set):
         except Exception:
             pass
 
-    # Fallback für ältere Snapshots ohne venue_rates
     if l_ven_legacy in active_set and s_ven_legacy in active_set and oi_legacy > 2_000_000:
         return {
             "coin": coin,
@@ -375,7 +404,6 @@ def get_latest_analyzed(selected_venues):
             seen_coins.add(coin)
             candidates.append(evaluated)
 
-    # Nach Spread sortieren und Top 100 nehmen
     candidates.sort(key=lambda x: x["spread"], reverse=True)
     top_100 = candidates[:100]
 
