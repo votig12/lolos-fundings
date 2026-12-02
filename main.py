@@ -12,17 +12,18 @@ app = FastAPI()
 DB_PATH = "funding_history.db"
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 MIN_MCAP_USD = 80_000_000
-ALL_VENUES = ["Bybit", "Hyperliquid", "Bitget", "XT.com", "Aster", "Lighter", "Extended", "Variational", "MEXC"]
+ALL_VENUES = ["Bybit", "Binance", "Hyperliquid", "Bitget", "XT.com", "Aster", "Lighter", "Extended", "Variational", "MEXC"]
 
-# Bekannte Aktien- / Index- / Rohstoff-Perp-Ticker (z.B. Hyperliquid HIP-3, Extended, Variational, Lighter)
+# Bekannte Aktien-/Index-Perp-Ticker auf DEXs (Lighter, Hyperliquid, Extended, Variational, Aster etc.)
 STOCK_TICKERS = {
-    "AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "GOOGL", "GOOG", "META", "NFLX",
-    "AMD", "INTC", "PLTR", "COIN", "MSTR", "HOOD", "GME", "AMC", "BABA",
-    "NIO", "RIVN", "UBER", "ABNB", "SHOP", "SQ", "PYPL", "CRM", "ORCL",
-    "AVGO", "QCOM", "ARM", "SMCI", "TSM", "ASML", "MU", "SNOW", "CRWD",
-    "BA", "DIS", "KO", "PEP", "MCD", "NKE", "JPM", "GS", "V", "MA",
-    "BRK", "XOM", "CVX", "LLY", "UNH", "PFE", "MRNA", "SPX", "SPY",
-    "NDX", "QQQ", "DJI", "IWM", "RUT", "GOLD", "XAU", "SILVER", "XAG", "OIL", "WTI", "BRENT"
+    "AAPL", "MSFT", "NVDA", "GOOGL", "GOOG", "AMZN", "META", "TSLA", "AVGO", "ORCL",
+    "AMD", "INTC", "QCOM", "ARM", "MU", "SMCI", "TSM", "ASML", "NFLX", "DIS",
+    "COIN", "MSTR", "HOOD", "PLTR", "CRM", "UBER", "ABNB", "SHOP", "SQ", "PYPL",
+    "JPM", "GS", "BAC", "V", "MA", "BRK", "WMT", "COST", "KO", "PEP", "MCD", "NKE",
+    "XOM", "CVX", "BA", "LMT", "CAT", "GE", "F", "GM", "RIVN", "LCID", "NIO",
+    "GME", "AMC", "RDDT", "SNOW", "CRWD", "PANW", "NOW", "ADBE", "IBM", "CSCO",
+    "LLY", "NVO", "UNH", "JNJ", "PFE", "MRNA",
+    "SPY", "QQQ", "SPX", "SPX500", "NDX", "NAS100", "DJI", "US30", "IWM", "RUT", "VIX", "MAG7"
 }
 
 
@@ -40,22 +41,22 @@ def init_db():
             long_apr REAL,
             short_venue TEXT,
             short_apr REAL,
-            venue_rates TEXT
+            venue_rates TEXT,
+            asset_type TEXT
         )
     ''')
     c.execute("PRAGMA table_info(snapshots)")
     cols = [row[1] for row in c.fetchall()]
     if "venue_rates" not in cols:
         c.execute("ALTER TABLE snapshots ADD COLUMN venue_rates TEXT")
+    if "asset_type" not in cols:
+        c.execute("ALTER TABLE snapshots ADD COLUMN asset_type TEXT DEFAULT 'crypto'")
     conn.commit()
     conn.close()
 
 
 def clean_symbol(sym):
-    s = sym.upper().strip()
-    # HIP-3 / DEX-Präfixe wie "XYZ:NVDA" oder "FLX:TSLA" bereinigen
-    if ":" in s:
-        s = s.split(":")[-1]
+    s = sym.upper()
     for suffix in ["-PERP", "_PERP", "-USD", "_USD", "-USDT", "_USDT", "USDT", "USDC", "-USDC", "_USDC"]:
         if s.endswith(suffix):
             s = s[:-len(suffix)]
@@ -81,7 +82,33 @@ def fetch_bybit():
     return data
 
 
-# 2. HYPERLIQUID (inkl. HIP-3 Perp-DEXs für Stocks falls vorhanden)
+# 2. BINANCE (USDT-M Futures inkl. variabler Funding-Intervalle)
+def fetch_binance():
+    data = {}
+    try:
+        intervals = {}
+        try:
+            fi = requests.get("https://fapi.binance.com/fapi/v1/fundingInfo", headers=HEADERS, timeout=10).json()
+            for x in fi:
+                intervals[x.get("symbol")] = int(x.get("fundingIntervalHours", 8))
+        except Exception:
+            pass
+
+        r = requests.get("https://fapi.binance.com/fapi/v1/premiumIndex", headers=HEADERS, timeout=12).json()
+        for item in r:
+            sym = item.get("symbol", "")
+            if sym.endswith("USDT"):
+                coin = clean_symbol(sym)
+                fr = float(item.get("lastFundingRate") or 0)
+                hrs = intervals.get(sym, 8)
+                apr = fr * (24 / hrs) * 365 * 100
+                data[coin] = {"apr": apr, "oi": 0}
+    except Exception as e:
+        print("Binance Error:", e)
+    return data
+
+
+# 3. HYPERLIQUID
 def fetch_hyperliquid():
     data = {}
     try:
@@ -94,38 +121,10 @@ def fetch_hyperliquid():
             data[coin] = {"apr": fr_1h * 24 * 365 * 100, "oi": oi_coins * mark_px}
     except Exception as e:
         print("Hyperliquid Error:", e)
-
-    # HIP-3 Builder-Deployed Perp DEXs (z.B. xyz für Aktien-Perps auf Hyperliquid)
-    try:
-        dex_list = requests.post("https://api.hyperliquid.xyz/info", json={"type": "perpDexs"}, headers=HEADERS, timeout=10).json()
-        if isinstance(dex_list, list):
-            for dex in dex_list:
-                if not dex or not isinstance(dex, dict):
-                    continue
-                dex_name = dex.get("name")
-                if not dex_name:
-                    continue
-                dr = requests.post(
-                    "https://api.hyperliquid.xyz/info",
-                    json={"type": "metaAndAssetCtxs", "dex": dex_name},
-                    headers=HEADERS,
-                    timeout=10
-                ).json()
-                for meta, ctx in zip(dr[0]["universe"], dr[1]):
-                    coin = clean_symbol(meta["name"])
-                    fr_1h = float(ctx.get("funding") or 0)
-                    oi_coins = float(ctx.get("openInterest") or 0)
-                    mark_px = float(ctx.get("markPx") or 0)
-                    oi_usd = oi_coins * mark_px
-                    if coin not in data or oi_usd > data[coin]["oi"]:
-                        data[coin] = {"apr": fr_1h * 24 * 365 * 100, "oi": oi_usd}
-    except Exception as e:
-        print("Hyperliquid HIP-3 Error:", e)
-
     return data
 
 
-# 3. BITGET
+# 4. BITGET
 def fetch_bitget():
     data = {}
     try:
@@ -143,7 +142,7 @@ def fetch_bitget():
     return data
 
 
-# 4. XT.COM
+# 5. XT.COM
 def fetch_xt():
     data = {}
     try:
@@ -163,7 +162,7 @@ def fetch_xt():
     return data
 
 
-# 5. ASTER
+# 6. ASTER
 def fetch_aster():
     data = {}
     try:
@@ -188,7 +187,7 @@ def fetch_aster():
     return data
 
 
-# 6. LIGHTER (rate als 8h-Dezimalzahl -> * 3 * 365 * 100)
+# 7. LIGHTER (rate als 8h-Dezimalzahl -> * 3 * 365 * 100)
 def fetch_lighter():
     data = {}
     try:
@@ -204,7 +203,7 @@ def fetch_lighter():
     return data
 
 
-# 7. EXTENDED
+# 8. EXTENDED
 def fetch_extended():
     data = {}
     try:
@@ -221,7 +220,7 @@ def fetch_extended():
     return data
 
 
-# 8. VARIATIONAL
+# 9. VARIATIONAL
 def fetch_variational():
     data = {}
     try:
@@ -240,7 +239,7 @@ def fetch_variational():
     return data
 
 
-# 9. MEXC (USDT Perpetuals)
+# 10. MEXC (USDT Perpetuals)
 def fetch_mexc():
     data = {}
     try:
@@ -305,14 +304,11 @@ def fetch_cmc_marketcaps(limit=500):
     return mcaps
 
 
-def is_stock_ticker(coin: str) -> bool:
-    return coin.upper() in STOCK_TICKERS
-
-
 def update_all_data():
-    print(f"[{datetime.now()}] Starte 9-Börsen-Scan...")
+    print(f"[{datetime.now()}] Starte 10-Börsen-Scan...")
     fetchers = {
         "Bybit": fetch_bybit,
+        "Binance": fetch_binance,
         "Hyperliquid": fetch_hyperliquid,
         "Bitget": fetch_bitget,
         "XT.com": fetch_xt,
@@ -324,13 +320,13 @@ def update_all_data():
     }
 
     venues = {}
-    with ThreadPoolExecutor(max_workers=10) as executor:
+    with ThreadPoolExecutor(max_workers=11) as executor:
         futures = {name: executor.submit(fn) for name, fn in fetchers.items()}
         cmc_future = executor.submit(fetch_cmc_marketcaps, 500)
 
         for name, fut in futures.items():
             venues[name] = fut.result()
-            print(f"  -> {name}: {len(venues[name])} Coins/Assets geladen")
+            print(f"  -> {name}: {len(venues[name])} Coins geladen")
 
         cmc_mcaps = cmc_future.result()
         print(f"  -> CoinMarketCap: {len(cmc_mcaps)} Symbole geladen")
@@ -347,10 +343,11 @@ def update_all_data():
         if not coin:
             continue
 
-        # Stocks durchlassen; Krypto auf CMC Market Cap > MIN_MCAP_USD prüfen
-        if not is_stock_ticker(coin):
-            if cmc_mcaps and cmc_mcaps.get(coin, 0) <= MIN_MCAP_USD:
-                continue
+        is_stock = coin in STOCK_TICKERS
+        asset_type = "stock" if is_stock else "crypto"
+
+        if not is_stock and cmc_mcaps and cmc_mcaps.get(coin, 0) <= MIN_MCAP_USD:
+            continue
 
         venue_map = {}
         for v_name, v_data in venues.items():
@@ -367,8 +364,8 @@ def update_all_data():
             pair_oi = venue_map[long_venue]["oi"] + venue_map[short_venue]["oi"]
 
             c.execute('''
-                INSERT INTO snapshots (timestamp, coin, oi_usd, spread_apr, long_venue, long_apr, short_venue, short_apr, venue_rates)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO snapshots (timestamp, coin, oi_usd, spread_apr, long_venue, long_apr, short_venue, short_apr, venue_rates, asset_type)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (
                 now_str,
                 coin,
@@ -378,17 +375,18 @@ def update_all_data():
                 venue_map[long_venue]["apr"],
                 short_venue,
                 venue_map[short_venue]["apr"],
-                json.dumps(venue_map)
+                json.dumps(venue_map),
+                asset_type
             ))
 
     conn.commit()
     conn.close()
-    print("9-Börsen-Scan abgeschlossen.")
+    print("10-Börsen-Scan abgeschlossen.")
 
 
 def eval_pair_for_venues(row, active_set):
-    _, ts, coin, oi_legacy, spread_legacy, l_ven_legacy, l_apr_legacy, s_ven_legacy, s_apr_legacy, venue_rates_json = row
-    asset_type = "stock" if is_stock_ticker(coin) else "crypto"
+    _, ts, coin, oi_legacy, spread_legacy, l_ven_legacy, l_apr_legacy, s_ven_legacy, s_apr_legacy, venue_rates_json = row[:10]
+    asset_type = row[10] if len(row) > 10 and row[10] else ("stock" if coin in STOCK_TICKERS else "crypto")
 
     if venue_rates_json:
         try:
@@ -429,7 +427,7 @@ def eval_pair_for_venues(row, active_set):
     return None
 
 
-def get_latest_analyzed(selected_venues, asset_mode="crypto", sort_by="spread", sort_dir="desc"):
+def get_latest_analyzed(selected_venues, sort_by="apr", asset_filter="crypto"):
     active_set = set(selected_venues)
     if len(active_set) < 2:
         return [], "Bitte mindestens 2 Börsen aktivieren"
@@ -452,20 +450,19 @@ def get_latest_analyzed(selected_venues, asset_mode="crypto", sort_by="spread", 
         coin = r[2]
         if coin in seen_coins:
             continue
-        if asset_mode == "crypto" and is_stock_ticker(coin):
-            continue
-        if asset_mode == "stocks" and not is_stock_ticker(coin):
-            continue
-
         evaluated = eval_pair_for_venues(r, active_set)
-        if evaluated:
-            seen_coins.add(coin)
-            candidates.append(evaluated)
+        if not evaluated:
+            continue
+        if asset_filter == "crypto" and evaluated["asset_type"] != "crypto":
+            continue
+        seen_coins.add(coin)
+        candidates.append(evaluated)
 
-    # Sortieren nach Spread APR oder Paar OI
-    reverse = (sort_dir != "asc")
-    sort_key = "oi" if sort_by == "oi" else "spread"
-    candidates.sort(key=lambda x: x[sort_key], reverse=reverse)
+    if sort_by == "oi":
+        candidates.sort(key=lambda x: x["oi"], reverse=True)
+    else:
+        candidates.sort(key=lambda x: x["spread"], reverse=True)
+
     top_100 = candidates[:100]
 
     results = []
@@ -522,14 +519,15 @@ def read_root():
 @app.get("/api/data")
 def api_data(
     venues: str = Query(default=",".join(ALL_VENUES)),
-    asset_mode: str = Query(default="crypto"),
-    sort_by: str = Query(default="spread"),
-    sort_dir: str = Query(default="desc")
+    sort: str = Query(default="apr"),
+    assets: str = Query(default="crypto")
 ):
     selected = [v.strip() for v in venues.split(",") if v.strip() in ALL_VENUES]
     if len(selected) < 2:
         return {"timestamp": "Bitte mindestens 2 Börsen auswählen", "data": [], "error": "MIN_2_VENUES"}
-    rows, ts = get_latest_analyzed(selected, asset_mode=asset_mode, sort_by=sort_by, sort_dir=sort_dir)
+    sort_by = "oi" if sort == "oi" else "apr"
+    asset_filter = "all" if assets == "all" else "crypto"
+    rows, ts = get_latest_analyzed(selected, sort_by=sort_by, asset_filter=asset_filter)
     return {"timestamp": ts, "data": rows}
 
 
