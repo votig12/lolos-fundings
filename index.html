@@ -58,7 +58,7 @@
       <div class="panel">
         <div class="panel-title">
           <span>Aktive Börsen (min. 2 müssen eingeschaltet sein):</span>
-          <span id="countInfo">10 / 10 aktiv • Top 0</span>
+          <span id="countInfo">11 / 11 aktiv • Top 0</span>
         </div>
         <div class="chip-list" id="venuesList"></div>
         <div class="warn" id="warnMsg">Mindestens 2 Börsen müssen eingeschaltet bleiben.</div>
@@ -99,8 +99,11 @@
   </div>
 
   <script>
-    const ALL_VENUES = ["Bybit", "Binance", "Hyperliquid", "Bitget", "XT.com", "Aster", "Lighter", "Extended", "Variational", "MEXC"];
-    const STORAGE_KEY = "lolos_selected_venues_v4";
+    const ALL_VENUES = [
+      "Bybit", "Binance", "Gate.io", "Hyperliquid", "Bitget",
+      "WhiteBIT", "XT.com", "Aster", "Lighter", "Extended", "Variational"
+    ];
+    const STORAGE_KEY = "lolos_selected_venues_v5";
     const PREFS_KEY = "lolos_prefs_v2";
 
     let selectedVenues = [...ALL_VENUES];
@@ -232,7 +235,7 @@
     async function triggerRefresh() {
       const btn = document.getElementById("refreshBtn");
       btn.disabled = true;
-      btn.textContent = "Scanne 10 Börsen...";
+      btn.textContent = "Scanne 11 Börsen...";
       try {
         await fetch("/api/refresh", { method: "POST" });
         await loadData();
