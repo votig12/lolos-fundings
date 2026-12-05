@@ -12,9 +12,12 @@ app = FastAPI()
 DB_PATH = "funding_history.db"
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 MIN_MCAP_USD = 80_000_000
-ALL_VENUES = ["Bybit", "Binance", "Hyperliquid", "Bitget", "XT.com", "Aster", "Lighter", "Extended", "Variational", "MEXC"]
+ALL_VENUES = [
+    "Bybit", "Binance", "Gate.io", "Hyperliquid", "Bitget",
+    "WhiteBIT", "XT.com", "Aster", "Lighter", "Extended", "Variational"
+]
 
-# Bekannte Aktien-/Index-Perp-Ticker auf DEXs (Lighter, Hyperliquid, Extended, Variational, Aster etc.)
+# Bekannte Aktien-/Index-/Rohstoff-Perp-Ticker
 STOCK_TICKERS = {
     "AAPL", "MSFT", "NVDA", "GOOGL", "GOOG", "AMZN", "META", "TSLA", "AVGO", "ORCL",
     "AMD", "INTC", "QCOM", "ARM", "MU", "SMCI", "TSM", "ASML", "NFLX", "DIS",
@@ -82,7 +85,7 @@ def fetch_bybit():
     return data
 
 
-# 2. BINANCE (USDT-M Futures inkl. variabler Funding-Intervalle)
+# 2. BINANCE
 def fetch_binance():
     data = {}
     try:
@@ -108,7 +111,43 @@ def fetch_binance():
     return data
 
 
-# 3. HYPERLIQUID
+# 3. GATE.IO (USDT Perpetuals inkl. individueller Funding-Intervalle & exaktem USD-OI)
+def fetch_gateio():
+    data = {}
+    try:
+        contracts_meta = {}
+        try:
+            c_res = requests.get("https://api.gateio.ws/api/v4/futures/usdt/contracts", headers=HEADERS, timeout=12).json()
+            if isinstance(c_res, list):
+                for c in c_res:
+                    name = c.get("name", "")
+                    contracts_meta[name] = {
+                        "quanto": float(c.get("quanto_multiplier") or 1),
+                        "interval": int(c.get("funding_interval") or 28800)
+                    }
+        except Exception:
+            pass
+
+        r = requests.get("https://api.gateio.ws/api/v4/futures/usdt/tickers", headers=HEADERS, timeout=12).json()
+        if isinstance(r, list):
+            for item in r:
+                sym = item.get("contract", "")
+                if sym.endswith("_USDT"):
+                    coin = clean_symbol(sym)
+                    fr = float(item.get("funding_rate") or 0)
+                    total_size = float(item.get("total_size") or 0)
+                    mark_px = float(item.get("mark_price") or item.get("last") or 0)
+                    meta = contracts_meta.get(sym, {"quanto": 1.0, "interval": 28800})
+                    hrs = max(meta["interval"] / 3600.0, 1.0)
+                    apr = fr * (24.0 / hrs) * 365 * 100
+                    oi_usd = total_size * meta["quanto"] * mark_px
+                    data[coin] = {"apr": apr, "oi": oi_usd}
+    except Exception as e:
+        print("Gate.io Error:", e)
+    return data
+
+
+# 4. HYPERLIQUID
 def fetch_hyperliquid():
     data = {}
     try:
@@ -124,7 +163,7 @@ def fetch_hyperliquid():
     return data
 
 
-# 4. BITGET
+# 5. BITGET
 def fetch_bitget():
     data = {}
     try:
@@ -142,7 +181,30 @@ def fetch_bitget():
     return data
 
 
-# 5. XT.COM
+# 6. WHITEBIT (EU Futures API)
+def fetch_whitebit():
+    data = {}
+    try:
+        r = requests.get("https://whitebit.com/api/v4/public/futures", headers=HEADERS, timeout=12).json()
+        items = r.get("result", []) if isinstance(r, dict) else r
+        for item in items:
+            if item.get("product_type") == "Perpetual":
+                ticker = item.get("ticker_id", "")
+                if ticker.endswith("_PERP"):
+                    coin = clean_symbol(ticker)
+                    fr = float(item.get("funding_rate") or 0)
+                    oi_coins = float(item.get("open_interest") or 0)
+                    price = float(item.get("index_price") or item.get("last_price") or 0)
+                    interval_min = float(item.get("funding_interval_minutes") or 480)
+                    hrs = max(interval_min / 60.0, 1.0)
+                    apr = fr * (24.0 / hrs) * 365 * 100
+                    data[coin] = {"apr": apr, "oi": oi_coins * price}
+    except Exception as e:
+        print("WhiteBIT Error:", e)
+    return data
+
+
+# 7. XT.COM
 def fetch_xt():
     data = {}
     try:
@@ -162,7 +224,7 @@ def fetch_xt():
     return data
 
 
-# 6. ASTER
+# 8. ASTER
 def fetch_aster():
     data = {}
     try:
@@ -187,7 +249,7 @@ def fetch_aster():
     return data
 
 
-# 7. LIGHTER (rate als 8h-Dezimalzahl -> * 3 * 365 * 100)
+# 9. LIGHTER
 def fetch_lighter():
     data = {}
     try:
@@ -203,7 +265,7 @@ def fetch_lighter():
     return data
 
 
-# 8. EXTENDED
+# 10. EXTENDED
 def fetch_extended():
     data = {}
     try:
@@ -220,7 +282,7 @@ def fetch_extended():
     return data
 
 
-# 9. VARIATIONAL
+# 11. VARIATIONAL
 def fetch_variational():
     data = {}
     try:
@@ -236,36 +298,6 @@ def fetch_variational():
                 data[coin] = {"apr": ann_rate * 100, "oi": oi}
     except Exception as e:
         print("Variational Error:", e)
-    return data
-
-
-# 10. MEXC (USDT Perpetuals)
-def fetch_mexc():
-    data = {}
-    try:
-        c_sizes = {}
-        try:
-            det = requests.get("https://contract.mexc.com/api/v1/contract/detail", headers=HEADERS, timeout=10).json()
-            for d in det.get("data", []):
-                c_sizes[d.get("symbol")] = float(d.get("contractSize") or 1)
-        except Exception:
-            pass
-
-        r = requests.get("https://contract.mexc.com/api/v1/contract/ticker", headers=HEADERS, timeout=12).json()
-        for item in r.get("data", []):
-            sym = item.get("symbol", "")
-            if sym.endswith("_USDT"):
-                coin = clean_symbol(sym)
-                fr_8h = float(item.get("fundingRate") or 0)
-                hold_vol = float(item.get("holdVol") or 0)
-                price = float(item.get("lastPrice") or item.get("fairPrice") or 0)
-                c_size = c_sizes.get(sym, 1.0)
-                data[coin] = {
-                    "apr": fr_8h * 3 * 365 * 100,
-                    "oi": hold_vol * c_size * price
-                }
-    except Exception as e:
-        print("MEXC Error:", e)
     return data
 
 
@@ -305,22 +337,23 @@ def fetch_cmc_marketcaps(limit=500):
 
 
 def update_all_data():
-    print(f"[{datetime.now()}] Starte 10-Börsen-Scan...")
+    print(f"[{datetime.now()}] Starte 11-Börsen-Scan...")
     fetchers = {
         "Bybit": fetch_bybit,
         "Binance": fetch_binance,
+        "Gate.io": fetch_gateio,
         "Hyperliquid": fetch_hyperliquid,
         "Bitget": fetch_bitget,
+        "WhiteBIT": fetch_whitebit,
         "XT.com": fetch_xt,
         "Aster": fetch_aster,
         "Lighter": fetch_lighter,
         "Extended": fetch_extended,
         "Variational": fetch_variational,
-        "MEXC": fetch_mexc
     }
 
     venues = {}
-    with ThreadPoolExecutor(max_workers=11) as executor:
+    with ThreadPoolExecutor(max_workers=12) as executor:
         futures = {name: executor.submit(fn) for name, fn in fetchers.items()}
         cmc_future = executor.submit(fetch_cmc_marketcaps, 500)
 
@@ -381,7 +414,7 @@ def update_all_data():
 
     conn.commit()
     conn.close()
-    print("10-Börsen-Scan abgeschlossen.")
+    print("11-Börsen-Scan abgeschlossen.")
 
 
 def eval_pair_for_venues(row, active_set):
