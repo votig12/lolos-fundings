@@ -255,7 +255,7 @@ def fetch_lighter():
     return data
 
 
-def fetch_extended():
+def fetch_xt():
     data = {}
     try:
-        r = requests.get("
+        r = requests.get("https://fapi.xt.com/future/market/v1/public/cg/contracts", headers=HEADERS, timeout=12).json()
