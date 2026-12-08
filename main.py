@@ -89,18 +89,23 @@ def fetch_binance():
         intervals = {}
         try:
             fi = requests.get("https://fapi.binance.com/fapi/v1/fundingInfo", headers=HEADERS, timeout=10).json()
-            for x in fi:
-                intervals[x.get("symbol")] = int(x.get("fundingIntervalHours", 8))
+            if isinstance(fi, list):
+                for x in fi:
+                    intervals[x.get("symbol")] = int(x.get("fundingIntervalHours", 8))
         except Exception:
             pass
 
         r = requests.get("https://fapi.binance.com/fapi/v1/premiumIndex", headers=HEADERS, timeout=12).json()
+        if not isinstance(r, list):
+            print("Binance unerwartete Antwort:", r)
+            return data
+
         for item in r:
             sym = item.get("symbol", "")
             if sym.endswith("USDT"):
                 coin = clean_symbol(sym)
                 fr = float(item.get("lastFundingRate") or 0)
-                hrs = intervals.get(sym, 8)
+                hrs = max(int(intervals.get(sym, 8) or 8), 1)
                 apr = fr * (24 / hrs) * 365 * 100
                 data[coin] = {"apr": apr, "oi": 0}
     except Exception as e:
