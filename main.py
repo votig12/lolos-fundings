@@ -229,4 +229,4 @@ def fetch_aster():
         r = requests.get("https://fapi.asterdex.com/fapi/v1/premiumIndex", headers=HEADERS, timeout=12).json()
         for item in r:
             sym = item.get("symbol", "")
-            if sym.
+            if "usdt" in sym.lower():
