@@ -321,4 +321,274 @@ def fetch_cmc_marketcaps(limit=500):
     try:
         if api_key:
             url = "https://pro-api.coinmarketcap.com/v1/cryptocurrency/listings/latest"
-            headers = {**HEADERS, "X-CMC_
+            headers = {**HEADERS, "X-CMC_PRO_API_KEY": api_key}
+        else:
+            url = "https://pro-api.coinmarketcap.com/public-api/v1/cryptocurrency/listings/latest"
+            headers = HEADERS
+
+        r = requests.get(
+            url,
+            params={"start": 1, "limit": limit, "convert": "USD", "sort": "market_cap"},
+            headers=headers,
+            timeout=15
+        ).json()
+
+        for item in r.get("data", []):
+            sym = clean_symbol(item.get("symbol", ""))
+            if not sym:
+                continue
+            rank = int(item.get("cmc_rank") or 999999)
+            quote_usd = (item.get("quote") or {}).get("USD") or {}
+            mcap = float(quote_usd.get("market_cap") or 0)
+            if sym not in best_rank or rank < best_rank[sym]:
+                best_rank[sym] = rank
+                mcaps[sym] = mcap
+    except Exception as e:
+        print("CMC Error:", e)
+    return mcaps
+
+
+def update_all_data():
+    print(f"[{datetime.now()}] Starte 11-Boersen-Scan...")
+    fetchers = {
+        "Bybit": fetch_bybit,
+        "Binance": fetch_binance,
+        "Gate.io": fetch_gateio,
+        "Hyperliquid": fetch_hyperliquid,
+        "Bitget": fetch_bitget,
+        "WhiteBIT": fetch_whitebit,
+        "XT.com": fetch_xt,
+        "Aster": fetch_aster,
+        "Lighter": fetch_lighter,
+        "Extended": fetch_extended,
+        "Variational": fetch_variational,
+    }
+
+    venues = {}
+    with ThreadPoolExecutor(max_workers=12) as executor:
+        futures = {name: executor.submit(fn) for name, fn in fetchers.items()}
+        cmc_future = executor.submit(fetch_cmc_marketcaps, 500)
+
+        for name, fut in futures.items():
+            venues[name] = fut.result()
+            print(f"  -> {name}: {len(venues[name])} Coins geladen")
+
+        cmc_mcaps = cmc_future.result()
+        print(f"  -> CoinMarketCap: {len(cmc_mcaps)} Symbole geladen")
+
+    all_coins = set()
+    for v_data in venues.values():
+        all_coins.update(v_data.keys())
+
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+
+    for coin in all_coins:
+        if not coin:
+            continue
+
+        is_stock = coin in STOCK_TICKERS
+        asset_type = "stock" if is_stock else "crypto"
+
+        if not is_stock and cmc_mcaps and cmc_mcaps.get(coin, 0) <= MIN_MCAP_USD:
+            continue
+
+        venue_map = {}
+        for v_name, v_data in venues.items():
+            if coin in v_data:
+                venue_map[v_name] = {
+                    "apr": v_data[coin]["apr"],
+                    "oi": float(v_data[coin].get("oi") or 0.0)
+                }
+
+        if len(venue_map) >= 2:
+            short_venue = max(venue_map, key=lambda k: venue_map[k]["apr"])
+            long_venue = min(venue_map, key=lambda k: venue_map[k]["apr"])
+            spread = venue_map[short_venue]["apr"] - venue_map[long_venue]["apr"]
+            pair_oi = venue_map[long_venue]["oi"] + venue_map[short_venue]["oi"]
+
+            c.execute('''
+                INSERT INTO snapshots (timestamp, coin, oi_usd, spread_apr, long_venue, long_apr, short_venue, short_apr, venue_rates, asset_type)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (
+                now_str,
+                coin,
+                pair_oi,
+                spread,
+                long_venue,
+                venue_map[long_venue]["apr"],
+                short_venue,
+                venue_map[short_venue]["apr"],
+                json.dumps(venue_map),
+                asset_type
+            ))
+
+    conn.commit()
+    conn.close()
+    print("11-Boersen-Scan abgeschlossen.")
+
+
+def eval_pair_for_venues(row, active_set):
+    _, ts, coin, oi_legacy, spread_legacy, l_ven_legacy, l_apr_legacy, s_ven_legacy, s_apr_legacy, venue_rates_json = row[:10]
+    asset_type = row[10] if len(row) > 10 and row[10] else ("stock" if coin in STOCK_TICKERS else "crypto")
+
+    if venue_rates_json:
+        try:
+            v_map = json.loads(venue_rates_json)
+            filtered = {k: v for k, v in v_map.items() if k in active_set}
+            if len(filtered) < 2:
+                return None
+            short_v = max(filtered, key=lambda k: filtered[k]["apr"])
+            long_v = min(filtered, key=lambda k: filtered[k]["apr"])
+            spread = filtered[short_v]["apr"] - filtered[long_v]["apr"]
+            pair_oi = float(filtered[long_v].get("oi", 0)) + float(filtered[short_v].get("oi", 0))
+            if pair_oi <= 2_000_000:
+                return None
+            rates_only = {k: round(float(v["apr"]), 2) for k, v in filtered.items()}
+            return {
+                "coin": coin,
+                "asset_type": asset_type,
+                "oi": pair_oi,
+                "spread": spread,
+                "long_venue": long_v,
+                "long_apr": filtered[long_v]["apr"],
+                "short_venue": short_v,
+                "short_apr": filtered[short_v]["apr"],
+                "rates": rates_only
+            }
+        except Exception:
+            pass
+
+    if l_ven_legacy in active_set and s_ven_legacy in active_set and oi_legacy > 2_000_000:
+        return {
+            "coin": coin,
+            "asset_type": asset_type,
+            "oi": oi_legacy,
+            "spread": spread_legacy,
+            "long_venue": l_ven_legacy,
+            "long_apr": l_apr_legacy,
+            "short_venue": s_ven_legacy,
+            "short_apr": s_apr_legacy,
+            "rates": {l_ven_legacy: round(float(l_apr_legacy), 2), s_ven_legacy: round(float(s_apr_legacy), 2)}
+        }
+    return None
+
+
+def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asset_filter="crypto"):
+    active_set = set(selected_venues)
+    if len(active_set) < 2:
+        return [], "Bitte mindestens 2 Boersen aktivieren"
+
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute("SELECT DISTINCT timestamp FROM snapshots ORDER BY id DESC LIMIT 1")
+    row = c.fetchone()
+    if not row:
+        conn.close()
+        return [], "Noch keine Daten"
+
+    latest_ts = row[0]
+    c.execute("SELECT * FROM snapshots WHERE timestamp = ?", (latest_ts,))
+    latest_rows = c.fetchall()
+
+    candidates = []
+    seen_coins = set()
+    for r in latest_rows:
+        coin = r[2]
+        if coin in seen_coins:
+            continue
+        evaluated = eval_pair_for_venues(r, active_set)
+        if not evaluated:
+            continue
+        if asset_filter == "crypto" and evaluated["asset_type"] != "crypto":
+            continue
+        seen_coins.add(coin)
+        candidates.append(evaluated)
+
+    reverse = (sort_dir != "asc")
+    if sort_by == "oi":
+        candidates.sort(key=lambda x: x["oi"], reverse=reverse)
+    elif sort_by == "coin":
+        candidates.sort(key=lambda x: x["coin"], reverse=reverse)
+    elif sort_by in ALL_VENUES:
+        with_val = [x for x in candidates if sort_by in x["rates"]]
+        without_val = [x for x in candidates if sort_by not in x["rates"]]
+        with_val.sort(key=lambda x: x["rates"][sort_by], reverse=reverse)
+        candidates = with_val + without_val
+    else:
+        candidates.sort(key=lambda x: x["spread"], reverse=reverse)
+
+    top_100 = candidates[:100]
+
+    results = []
+    for item in top_100:
+        coin = item["coin"]
+        l_ven = item["long_venue"]
+        s_ven = item["short_venue"]
+        spread = item["spread"]
+
+        c.execute("SELECT * FROM snapshots WHERE coin = ? ORDER BY id DESC LIMIT 12", (coin,))
+        raw_hist = c.fetchall()
+
+        valid_hist = []
+        for h_row in raw_hist:
+            ev = eval_pair_for_venues(h_row, active_set)
+            if ev:
+                valid_hist.append(ev)
+            if len(valid_hist) == 6:
+                break
+
+        flips = sum(1 for h in valid_hist if h["long_venue"] != l_ven or h["short_venue"] != s_ven)
+
+        if len(valid_hist) < 2:
+            status = "NEU (Beobachten)"
+        elif len(valid_hist) < 6:
+            status = f"AUFBAU ({len(valid_hist)}/6 Scans)"
+        elif flips == 0 and spread > 25:
+            status = "STABIL"
+        else:
+            status = f"UNRUHIG ({flips}x Wechsel)"
+
+        item["status"] = status
+        results.append(item)
+
+    conn.close()
+    return results, latest_ts
+
+
+@app.on_event("startup")
+def startup_event():
+    init_db()
+    update_all_data()
+    scheduler = BackgroundScheduler()
+    scheduler.add_job(update_all_data, 'interval', hours=4)
+    scheduler.start()
+
+
+@app.get("/", response_class=HTMLResponse)
+def read_root():
+    with open("index.html", "r", encoding="utf-8") as f:
+        return f.read()
+
+
+@app.get("/api/data")
+def api_data(
+    venues: str = Query(default=",".join(ALL_VENUES)),
+    sort: str = Query(default="spread"),
+    dir: str = Query(default="desc"),
+    assets: str = Query(default="crypto")
+):
+    selected = [v.strip() for v in venues.split(",") if v.strip() in ALL_VENUES]
+    if len(selected) < 2:
+        return {"timestamp": "Bitte mindestens 2 Boersen auswaehlen", "data": [], "error": "MIN_2_VENUES"}
+    sort_dir = "asc" if dir == "asc" else "desc"
+    asset_filter = "all" if assets == "all" else "crypto"
+    rows, ts = get_latest_analyzed(selected, sort_by=sort, sort_dir=sort_dir, asset_filter=asset_filter)
+    return {"timestamp": ts, "data": rows}
+
+
+@app.post("/api/refresh")
+def manual_refresh():
+    update_all_data()
+    return {"status": "ok"}
