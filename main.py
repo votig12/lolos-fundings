@@ -239,3 +239,86 @@ def fetch_aster():
                 except Exception as e:
         print("XT Error:", e)
     return data
+
+
+def fetch_aster():
+    data = {}
+    try:
+        intervals = {}
+        try:
+            fi = requests.get("https://fapi.asterdex.com/fapi/v1/fundingInfo", headers=HEADERS, timeout=10).json()
+            for x in fi:
+                intervals[x.get("symbol")] = int(x.get("fundingIntervalHours", 8))
+        except Exception:
+            pass
+        r = requests.get("https://fapi.asterdex.com/fapi/v1/premiumIndex", headers=HEADERS, timeout=12).json()
+        for item in r:
+            sym = item.get("symbol", "")
+            if sym.endswith("USDT"):
+                coin = clean_symbol(sym)
+                fr = float(item.get("lastFundingRate") or 0)
+                hrs = intervals.get(sym, 8)
+                apr = fr * (24 / hrs) * 365 * 100
+                data[coin] = {"apr": apr, "oi": 0}
+    except Exception as e:
+        print("Aster Error:", e)
+    return data
+
+
+def fetch_lighter():
+    data = {}
+    try:
+        r = requests.get("https://mainnet.zklighter.elliot.ai/api/v1/funding-rates", headers=HEADERS, timeout=12).json()
+        rates_list = r.get("funding_rates", []) if isinstance(r, dict) else r
+        for item in rates_list:
+            if item.get("exchange", "lighter").lower() == "lighter":
+                coin = clean_symbol(item.get("symbol", ""))
+                fr_8h = float(item.get("rate") or 0)
+                data[coin] = {"apr": fr_8h * 3 * 365 * 100, "oi": 0}
+    except Exception as e:
+        print("Lighter Error:", e)
+    return data
+
+
+def fetch_extended():
+    data = {}
+    try:
+        r = requests.get("https://api.starknet.extended.exchange/api/v1/info/markets", headers=HEADERS, timeout=12).json()
+        markets = r.get("data", []) if isinstance(r, dict) else r
+        for m in markets:
+            stats = m.get("marketStats", {})
+            coin = clean_symbol(m.get("assetName") or m.get("name", ""))
+            fr_1h = float(stats.get("fundingRate") or 0)
+            oi = float(stats.get("openInterest") or 0)
+            data[coin] = {"apr": fr_1h * 24 * 365 * 100, "oi": oi}
+    except Exception as e:
+        print("Extended Error:", e)
+    return data
+
+
+def fetch_variational():
+    data = {}
+    try:
+        r = requests.get("https://omni-client-api.prod.ap-northeast-1.variational.io/metadata/v2/stats", headers=HEADERS, timeout=12).json()
+        for item in r.get("listings", []):
+            if item.get("contract_type") == "perpetual":
+                coin = clean_symbol(item.get("ticker", ""))
+                funding = item.get("funding") or {}
+                last = funding.get("last") or {}
+                ann_rate = float(last.get("annualized_rate") or 0)
+                oi_obj = item.get("open_interest") or {}
+                oi = float(oi_obj.get("long_open_interest") or 0) + float(oi_obj.get("short_open_interest") or 0)
+                data[coin] = {"apr": ann_rate * 100, "oi": oi}
+    except Exception as e:
+        print("Variational Error:", e)
+    return data
+
+
+def fetch_cmc_marketcaps(limit=500):
+    mcaps = {}
+    best_rank = {}
+    api_key = os.getenv("CMC_API_KEY", "").strip()
+    try:
+        if api_key:
+            url = "https://pro-api.coinmarketcap.com/v1/cryptocurrency/listings/latest"
+            headers = {**HEADERS, "X-CMC_
