@@ -209,4 +209,4 @@ def fetch_xt():
                 fr = float(item.get("funding_rate") or 0)
                 oi_contracts = float(item.get("open_interest") or 0)
                 c_size = float(item.get("contractSize") or 1)
-                price = float(item.get("last_
+         price = float(item.get("last_price") or item.get("index_price") or 0)
