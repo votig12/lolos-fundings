@@ -67,7 +67,6 @@ def clean_symbol(sym):
     return s
 
 
-# 1. BYBIT
 def fetch_bybit():
     data = {}
     try:
@@ -84,7 +83,6 @@ def fetch_bybit():
     return data
 
 
-# 2. BINANCE
 def fetch_binance():
     data = {}
     try:
@@ -110,7 +108,6 @@ def fetch_binance():
     return data
 
 
-# 3. GATE.IO
 def fetch_gateio():
     data = {}
     try:
@@ -146,7 +143,6 @@ def fetch_gateio():
     return data
 
 
-# 4. HYPERLIQUID
 def fetch_hyperliquid():
     data = {}
     try:
@@ -162,7 +158,6 @@ def fetch_hyperliquid():
     return data
 
 
-# 5. BITGET
 def fetch_bitget():
     data = {}
     try:
@@ -180,7 +175,6 @@ def fetch_bitget():
     return data
 
 
-# 6. WHITEBIT
 def fetch_whitebit():
     data = {}
     try:
@@ -203,7 +197,6 @@ def fetch_whitebit():
     return data
 
 
-# 7. XT.COM
 def fetch_xt():
     data = {}
     try:
@@ -223,7 +216,6 @@ def fetch_xt():
     return data
 
 
-# 8. ASTER
 def fetch_aster():
     data = {}
     try:
@@ -248,7 +240,6 @@ def fetch_aster():
     return data
 
 
-# 9. LIGHTER
 def fetch_lighter():
     data = {}
     try:
@@ -264,193 +255,7 @@ def fetch_lighter():
     return data
 
 
-# 10. EXTENDED
 def fetch_extended():
     data = {}
     try:
-        r = requests.get("https://api.starknet.extended.exchange/api/v1/info/markets", headers=HEADERS, timeout=12).json()
-        markets = r.get("data", []) if isinstance(r, dict) else r
-        for m in markets:
-            stats = m.get("marketStats", {})
-            coin = clean_symbol(m.get("assetName") or m.get("name", ""))
-            fr_1h = float(stats.get("fundingRate") or 0)
-            oi = float(stats.get("openInterest") or 0)
-            data[coin] = {"apr": fr_1h * 24 * 365 * 100, "oi": oi}
-    except Exception as e:
-        print("Extended Error:", e)
-    return data
-
-
-# 11. VARIATIONAL
-def fetch_variational():
-    data = {}
-    try:
-        r = requests.get("https://omni-client-api.prod.ap-northeast-1.variational.io/metadata/v2/stats", headers=HEADERS, timeout=12).json()
-        for item in r.get("listings", []):
-            if item.get("contract_type") == "perpetual":
-                coin = clean_symbol(item.get("ticker", ""))
-                funding = item.get("funding") or {}
-                last = funding.get("last") or {}
-                ann_rate = float(last.get("annualized_rate") or 0)
-                oi_obj = item.get("open_interest") or {}
-                oi = float(oi_obj.get("long_open_interest") or 0) + float(oi_obj.get("short_open_interest") or 0)
-                data[coin] = {"apr": ann_rate * 100, "oi": oi}
-    except Exception as e:
-        print("Variational Error:", e)
-    return data
-
-
-# COINMARKETCAP MARKET CAPS
-def fetch_cmc_marketcaps(limit=500):
-    mcaps = {}
-    best_rank = {}
-    api_key = os.getenv("CMC_API_KEY", "").strip()
-    try:
-        if api_key:
-            url = "https://pro-api.coinmarketcap.com/v1/cryptocurrency/listings/latest"
-            headers = {**HEADERS, "X-CMC_PRO_API_KEY": api_key}
-        else:
-            url = "https://pro-api.coinmarketcap.com/public-api/v1/cryptocurrency/listings/latest"
-            headers = HEADERS
-
-        r = requests.get(
-            url,
-            params={"start": 1, "limit": limit, "convert": "USD", "sort": "market_cap"},
-            headers=headers,
-            timeout=15
-        ).json()
-
-        for item in r.get("data", []):
-            sym = clean_symbol(item.get("symbol", ""))
-            if not sym:
-                continue
-            rank = int(item.get("cmc_rank") or 999999)
-            quote_usd = (item.get("quote") or {}).get("USD") or {}
-            mcap = float(quote_usd.get("market_cap") or 0)
-            if sym not in best_rank or rank < best_rank[sym]:
-                best_rank[sym] = rank
-                mcaps[sym] = mcap
-    except Exception as e:
-        print("CMC Error:", e)
-    return mcaps
-
-
-def update_all_data():
-    print(f"[{datetime.now()}] Starte 11-Börsen-Scan...")
-    fetchers = {
-        "Bybit": fetch_bybit,
-        "Binance": fetch_binance,
-        "Gate.io": fetch_gateio,
-        "Hyperliquid": fetch_hyperliquid,
-        "Bitget": fetch_bitget,
-        "WhiteBIT": fetch_whitebit,
-        "XT.com": fetch_xt,
-        "Aster": fetch_aster,
-        "Lighter": fetch_lighter,
-        "Extended": fetch_extended,
-        "Variational": fetch_variational,
-    }
-
-    venues = {}
-    with ThreadPoolExecutor(max_workers=12) as executor:
-        futures = {name: executor.submit(fn) for name, fn in fetchers.items()}
-        cmc_future = executor.submit(fetch_cmc_marketcaps, 500)
-
-        for name, fut in futures.items():
-            venues[name] = fut.result()
-            print(f"  -> {name}: {len(venues[name])} Coins geladen")
-
-        cmc_mcaps = cmc_future.result()
-        print(f"  -> CoinMarketCap: {len(cmc_mcaps)} Symbole geladen")
-
-    all_coins = set()
-    for v_data in venues.values():
-        all_coins.update(v_data.keys())
-
-    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-
-    for coin in all_coins:
-        if not coin:
-            continue
-
-        is_stock = coin in STOCK_TICKERS
-        asset_type = "stock" if is_stock else "crypto"
-
-        if not is_stock and cmc_mcaps and cmc_mcaps.get(coin, 0) <= MIN_MCAP_USD:
-            continue
-
-        venue_map = {}
-        for v_name, v_data in venues.items():
-            if coin in v_data:
-                venue_map[v_name] = {
-                    "apr": v_data[coin]["apr"],
-                    "oi": float(v_data[coin].get("oi") or 0.0)
-                }
-
-        if len(venue_map) >= 2:
-            short_venue = max(venue_map, key=lambda k: venue_map[k]["apr"])
-            long_venue = min(venue_map, key=lambda k: venue_map[k]["apr"])
-            spread = venue_map[short_venue]["apr"] - venue_map[long_venue]["apr"]
-            pair_oi = venue_map[long_venue]["oi"] + venue_map[short_venue]["oi"]
-
-            c.execute('''
-                INSERT INTO snapshots (timestamp, coin, oi_usd, spread_apr, long_venue, long_apr, short_venue, short_apr, venue_rates, asset_type)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ''', (
-                now_str,
-                coin,
-                pair_oi,
-                spread,
-                long_venue,
-                venue_map[long_venue]["apr"],
-                short_venue,
-                venue_map[short_venue]["apr"],
-                json.dumps(venue_map),
-                asset_type
-            ))
-
-    conn.commit()
-    conn.close()
-    print("11-Börsen-Scan abgeschlossen.")
-
-
-def eval_pair_for_venues(row, active_set):
-    _, ts, coin, oi_legacy, spread_legacy, l_ven_legacy, l_apr_legacy, s_ven_legacy, s_apr_legacy, venue_rates_json = row[:10]
-    asset_type = row[10] if len(row) > 10 and row[10] else ("stock" if coin in STOCK_TICKERS else "crypto")
-
-    if venue_rates_json:
-        try:
-            v_map = json.loads(venue_rates_json)
-            filtered = {k: v for k, v in v_map.items() if k in active_set}
-            if len(filtered) < 2:
-                return None
-            short_v = max(filtered, key=lambda k: filtered[k]["apr"])
-            long_v = min(filtered, key=lambda k: filtered[k]["apr"])
-            spread = filtered[short_v]["apr"] - filtered[long_v]["apr"]
-            pair_oi = float(filtered[long_v].get("oi", 0)) + float(filtered[short_v].get("oi", 0))
-            if pair_oi <= 2_000_000:
-                return None
-            rates_only = {k: round(float(v["apr"]), 2) for k, v in filtered.items()}
-            return {
-                "coin": coin,
-                "asset_type": asset_type,
-                "oi": pair_oi,
-                "spread": spread,
-                "long_venue": long_v,
-                "long_apr": filtered[long_v]["apr"],
-                "short_venue": short_v,
-                "short_apr": filtered[short_v]["apr"],
-                "rates": rates_only
-            }
-        except Exception:
-            pass
-
-    if l_ven_legacy in active_set and s_ven_legacy in active_set and oi_legacy > 2_000_000:
-        return {
-            "coin": coin,
-            "asset_type": asset_type,
-            "oi": oi_legacy,
-            "spread": spread_legacy,
-            "long_venue
+        r = requests.get("
