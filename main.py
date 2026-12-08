@@ -17,7 +17,6 @@ ALL_VENUES = [
     "WhiteBIT", "XT.com", "Aster", "Lighter", "Extended", "Variational"
 ]
 
-# Bekannte Aktien-/Index-/Rohstoff-Perp-Ticker
 STOCK_TICKERS = {
     "AAPL", "MSFT", "NVDA", "GOOGL", "GOOG", "AMZN", "META", "TSLA", "AVGO", "ORCL",
     "AMD", "INTC", "QCOM", "ARM", "MU", "SMCI", "TSM", "ASML", "NFLX", "DIS",
@@ -111,7 +110,7 @@ def fetch_binance():
     return data
 
 
-# 3. GATE.IO (USDT Perpetuals inkl. individueller Funding-Intervalle & exaktem USD-OI)
+# 3. GATE.IO
 def fetch_gateio():
     data = {}
     try:
@@ -181,7 +180,7 @@ def fetch_bitget():
     return data
 
 
-# 6. WHITEBIT (EU Futures API)
+# 6. WHITEBIT
 def fetch_whitebit():
     data = {}
     try:
@@ -534,6 +533,79 @@ def get_latest_analyzed(selected_venues, sort_by="apr", asset_filter="crypto"):
     return results, latest_ts
 
 
+def get_single_venue_analyzed(venue_name, sort_by="high", asset_filter="crypto"):
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute("SELECT DISTINCT timestamp FROM snapshots ORDER BY id DESC LIMIT 1")
+    row = c.fetchone()
+    if not row:
+        conn.close()
+        return [], "Noch keine Daten"
+
+    latest_ts = row[0]
+    c.execute("SELECT * FROM snapshots WHERE timestamp = ?", (latest_ts,))
+    latest_rows = c.fetchall()
+
+    items = []
+    seen = set()
+    for r in latest_rows:
+        coin = r[2]
+        if coin in seen:
+            continue
+        venue_rates_json = r[9]
+        asset_type = r[10] if len(r) > 10 and r[10] else ("stock" if coin in STOCK_TICKERS else "crypto")
+        if asset_filter == "crypto" and asset_type != "crypto":
+            continue
+        if not venue_rates_json:
+            continue
+        try:
+            v_map = json.loads(venue_rates_json)
+        except Exception:
+            continue
+        if venue_name not in v_map:
+            continue
+
+        seen.add(coin)
+        apr = float(v_map[venue_name].get("apr") or 0.0)
+        oi = float(v_map[venue_name].get("oi") or 0.0)
+
+        # Beste Gegenbörse aus allen übrigen Börsen als Referenz ermitteln
+        others = {k: v for k, v in v_map.items() if k != venue_name}
+        best_counter_venue = "-"
+        best_counter_apr = 0.0
+        best_spread = 0.0
+        if others:
+            if apr >= 0:
+                best_counter_venue = min(others, key=lambda k: others[k]["apr"])
+                best_counter_apr = float(others[best_counter_venue]["apr"])
+                best_spread = apr - best_counter_apr
+            else:
+                best_counter_venue = max(others, key=lambda k: others[k]["apr"])
+                best_counter_apr = float(others[best_counter_venue]["apr"])
+                best_spread = best_counter_apr - apr
+
+        items.append({
+            "coin": coin,
+            "asset_type": asset_type,
+            "venue": venue_name,
+            "apr": apr,
+            "oi": oi,
+            "counter_venue": best_counter_venue,
+            "counter_apr": best_counter_apr,
+            "spread": best_spread
+        })
+
+    if sort_by == "low":
+        items.sort(key=lambda x: x["apr"])
+    elif sort_by == "oi":
+        items.sort(key=lambda x: x["oi"], reverse=True)
+    else:
+        items.sort(key=lambda x: x["apr"], reverse=True)
+
+    conn.close()
+    return items[:100], latest_ts
+
+
 @app.on_event("startup")
 def startup_event():
     init_db()
@@ -561,6 +633,20 @@ def api_data(
     sort_by = "oi" if sort == "oi" else "apr"
     asset_filter = "all" if assets == "all" else "crypto"
     rows, ts = get_latest_analyzed(selected, sort_by=sort_by, asset_filter=asset_filter)
+    return {"timestamp": ts, "data": rows}
+
+
+@app.get("/api/venue_rates")
+def api_venue_rates(
+    venue: str = Query(...),
+    sort: str = Query(default="high"),
+    assets: str = Query(default="crypto")
+):
+    if venue not in ALL_VENUES:
+        return {"timestamp": "-", "data": [], "error": "INVALID_VENUE"}
+    sort_by = sort if sort in ("high", "low", "oi") else "high"
+    asset_filter = "all" if assets == "all" else "crypto"
+    rows, ts = get_single_venue_analyzed(venue, sort_by=sort_by, asset_filter=asset_filter)
     return {"timestamp": ts, "data": rows}
 
 
