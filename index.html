@@ -5,94 +5,98 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Lolos Funding Arbitrage</title>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 16px; }
-    .container { max-width: 1200px; margin: 0 auto; }
-    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
-    h1 { font-size: 1.4rem; margin: 0; }
-    .meta { font-size: 0.9rem; color: #94a3b8; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 14px; }
+    .container { max-width: 1450px; margin: 0 auto; }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+    h1 { font-size: 1.35rem; margin: 0; }
+    .meta { font-size: 0.85rem; color: #94a3b8; }
     button.refresh { background: #2563eb; color: white; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; }
     button.refresh:disabled { opacity: 0.6; cursor: wait; }
 
-    .controls-grid { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 16px; }
-    .panel { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; }
-    .panel-title { font-size: 0.85rem; color: #94a3b8; margin-bottom: 8px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
-    .chip-list { display: flex; flex-wrap: wrap; gap: 8px; }
+    .panel { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+    .panel-title { font-size: 0.82rem; color: #94a3b8; margin-bottom: 8px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+    .chip-list { display: flex; flex-wrap: wrap; gap: 7px; }
     .chip {
-      padding: 8px 13px; border-radius: 999px; border: 1px solid #475569;
-      background: #0f172a; color: #94a3b8; font-size: 0.85rem; font-weight: 600;
+      padding: 7px 12px; border-radius: 999px; border: 1px solid #475569;
+      background: #0f172a; color: #94a3b8; font-size: 0.82rem; font-weight: 600;
       cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
     }
     .chip.active { background: #0284c7; border-color: #38bdf8; color: #ffffff; }
     .chip.active-alt { background: #7c3aed; border-color: #a78bfa; color: #ffffff; }
-    .warn { color: #fbbf24; font-size: 0.85rem; margin-top: 8px; display: none; }
+    .warn { color: #fbbf24; font-size: 0.82rem; margin-top: 8px; display: none; }
 
-    .options-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+    .options-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; }
     .option-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .option-label { font-size: 0.85rem; color: #94a3b8; font-weight: 600; }
+    .option-label { font-size: 0.82rem; color: #94a3b8; font-weight: 600; }
+    .hint { font-size: 0.8rem; color: #94a3b8; }
 
     .table-wrap { overflow-x: auto; background: #1e293b; border-radius: 10px; border: 1px solid #334155; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #334155; white-space: nowrap; }
-    th { background: #0f172a; color: #94a3b8; font-weight: 600; }
-    .pos { color: #4ade80; font-weight: 600; }
-    .neg { color: #f87171; font-weight: 600; }
-    .badge { padding: 3px 8px; border-radius: 6px; font-size: 0.78rem; font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { padding: 9px 11px; border-bottom: 1px solid #334155; white-space: nowrap; }
+    th {
+      background: #0f172a; color: #cbd5e1; font-weight: 600; cursor: pointer;
+      user-select: none; position: sticky; top: 0; z-index: 2;
+    }
+    th:hover { background: #1e293b; color: #38bdf8; }
+    th.sorted { color: #38bdf8; background: #172554; }
+    th.num, td.num { text-align: right; }
+    th.left, td.left { text-align: left; }
+    td.sticky-col, th.sticky-col { position: sticky; left: 0; z-index: 3; background: #1e293b; }
+    th.sticky-col { background: #0f172a; z-index: 4; }
+    tr:hover td { background: #263349; }
+
+    /* Grün = negative Funding-Rate (Long kassiert), Rot = positive Funding-Rate (Short kassiert) */
+    .rate-neg { color: #4ade80; font-weight: 600; }
+    .rate-pos { color: #f87171; font-weight: 600; }
+    .rate-zero { color: #94a3b8; }
+    .rate-none { color: #475569; }
+    .best-long { background: rgba(74, 222, 128, 0.12); border-radius: 4px; padding: 2px 5px; }
+    .best-short { background: rgba(248, 113, 113, 0.14); border-radius: 4px; padding: 2px 5px; }
+
+    .spread-val { color: #38bdf8; font-weight: 700; }
+    .badge { padding: 3px 7px; border-radius: 6px; font-size: 0.74rem; font-weight: 700; }
     .stabil { background: #14532d; color: #86efac; }
     .aufbau { background: #1e3a8a; color: #93c5fd; }
     .neu { background: #334155; color: #cbd5e1; }
     .unruhig { background: #7f1d1d; color: #fca5a5; }
-    .stock-tag { background: #4c1d95; color: #ddd6fe; font-size: 0.7rem; padding: 2px 6px; border-radius: 4px; margin-left: 6px; vertical-align: middle; }
+    .stock-tag { background: #4c1d95; color: #ddd6fe; font-size: 0.68rem; padding: 2px 5px; border-radius: 4px; margin-left: 5px; }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
       <div>
-        <h1>Funding Rate Arbitrage (Top 100)</h1>
+        <h1>Funding Rate Matrix (APR / Jahr)</h1>
         <div class="meta" id="ts">Lade Daten...</div>
       </div>
       <button type="button" class="refresh" id="refreshBtn" onclick="triggerRefresh()">Jetzt neu scannen</button>
     </div>
 
-    <div class="controls-grid">
-      <div class="panel">
-        <div class="panel-title">
-          <span>Aktive Börsen (min. 2 müssen eingeschaltet sein):</span>
-          <span id="countInfo">11 / 11 aktiv • Top 0</span>
-        </div>
-        <div class="chip-list" id="venuesList"></div>
-        <div class="warn" id="warnMsg">Mindestens 2 Börsen müssen eingeschaltet bleiben.</div>
+    <div class="panel">
+      <div class="panel-title">
+        <span>Aktive Börsen (min. 2 aktiv • klicke unten auf einen Börsen-Spaltenkopf zum Sortieren ↑↓):</span>
+        <span id="countInfo">11 / 11 aktiv • Top 0</span>
       </div>
+      <div class="chip-list" id="venuesList"></div>
+      <div class="warn" id="warnMsg">Mindestens 2 Börsen müssen eingeschaltet bleiben.</div>
+    </div>
 
-      <div class="panel">
-        <div class="options-row">
-          <div class="option-group">
-            <span class="option-label">Sortieren nach:</span>
-            <button type="button" class="chip active-alt" id="sortAprBtn" onclick="setSort('apr')">Spread APR ↓</button>
-            <button type="button" class="chip" id="sortOiBtn" onclick="setSort('oi')">Paar OI ↓</button>
-          </div>
-          <div class="option-group">
-            <span class="option-label">Assets:</span>
-            <button type="button" class="chip active-alt" id="assetCryptoBtn" onclick="setAssets('crypto')">Nur Krypto</button>
-            <button type="button" class="chip" id="assetAllBtn" onclick="setAssets('all')">Krypto + Stocks</button>
-          </div>
+    <div class="panel">
+      <div class="options-row">
+        <div class="option-group">
+          <span class="option-label">Assets:</span>
+          <button type="button" class="chip active-alt" id="assetCryptoBtn" onclick="setAssets('crypto')">Nur Krypto</button>
+          <button type="button" class="chip" id="assetAllBtn" onclick="setAssets('all')">Krypto + Stocks</button>
+        </div>
+        <div class="hint">
+          Tipp: Klick auf Spaltenkopf (z. B. <strong>Bybit</strong>, <strong>Gate.io</strong>, <strong>WhiteBIT</strong>, <strong>Spread</strong>, <strong>OI</strong>) wechselt zwischen <strong>↓ (höchste)</strong> und <strong>↑ (tiefste)</strong>.
         </div>
       </div>
     </div>
 
     <div class="table-wrap">
       <table>
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Coin / Asset</th>
-            <th>Spread APR</th>
-            <th>Long (Günstig)</th>
-            <th>Short (Teuer)</th>
-            <th>Paar OI</th>
-            <th>Status</th>
-          </tr>
-        </thead>
+        <thead id="thead"></thead>
         <tbody id="tbody"></tbody>
       </table>
     </div>
@@ -103,8 +107,8 @@
       "Bybit", "Binance", "Gate.io", "Hyperliquid", "Bitget",
       "WhiteBIT", "XT.com", "Aster", "Lighter", "Extended", "Variational"
     ];
-    const STORAGE_KEY = "lolos_selected_venues_v5";
-    const PREFS_KEY = "lolos_prefs_v2";
+    const STORAGE_KEY = "lolos_selected_venues_v7";
+    const PREFS_KEY = "lolos_matrix_prefs_v1";
 
     let selectedVenues = [...ALL_VENUES];
     try {
@@ -115,11 +119,12 @@
       }
     } catch (e) {}
 
-    let prefs = { sort: "apr", assets: "crypto" };
+    let prefs = { sort: "spread", dir: "desc", assets: "crypto" };
     try {
       const savedPrefs = JSON.parse(localStorage.getItem(PREFS_KEY));
       if (savedPrefs) {
-        if (savedPrefs.sort === "apr" || savedPrefs.sort === "oi") prefs.sort = savedPrefs.sort;
+        if (savedPrefs.sort) prefs.sort = savedPrefs.sort;
+        if (savedPrefs.dir === "asc" || savedPrefs.dir === "desc") prefs.dir = savedPrefs.dir;
         if (savedPrefs.assets === "crypto" || savedPrefs.assets === "all") prefs.assets = savedPrefs.assets;
       }
     } catch (e) {}
@@ -144,16 +149,18 @@
         box.appendChild(btn);
       });
 
-      document.getElementById("sortAprBtn").className = "chip" + (prefs.sort === "apr" ? " active-alt" : "");
-      document.getElementById("sortOiBtn").className = "chip" + (prefs.sort === "oi" ? " active-alt" : "");
       document.getElementById("assetCryptoBtn").className = "chip" + (prefs.assets === "crypto" ? " active-alt" : "");
       document.getElementById("assetAllBtn").className = "chip" + (prefs.assets === "all" ? " active-alt" : "");
     }
 
-    function setSort(sortBy) {
-      prefs.sort = sortBy;
+    function sortByColumn(colKey) {
+      if (prefs.sort === colKey) {
+        prefs.dir = (prefs.dir === "desc") ? "asc" : "desc";
+      } else {
+        prefs.sort = colKey;
+        prefs.dir = (colKey === "coin") ? "asc" : "desc";
+      }
       saveState();
-      renderControls();
       loadData();
     }
 
@@ -172,6 +179,10 @@
           return;
         }
         selectedVenues = selectedVenues.filter(x => x !== v);
+        if (prefs.sort === v) {
+          prefs.sort = "spread";
+          prefs.dir = "desc";
+        }
       } else {
         selectedVenues.push(v);
       }
@@ -179,6 +190,11 @@
       saveState();
       renderControls();
       loadData();
+    }
+
+    function arrowFor(colKey) {
+      if (prefs.sort !== colKey) return "";
+      return prefs.dir === "desc" ? " ↓" : " ↑";
     }
 
     function badgeClass(status) {
@@ -190,45 +206,85 @@
     }
 
     function fmtUsd(val) {
+      if (!val || val <= 0) return "—";
       if (val >= 1e9) return "$" + (val / 1e9).toFixed(2) + "B";
       if (val >= 1e6) return "$" + (val / 1e6).toFixed(2) + "M";
       return "$" + Math.round(val).toLocaleString("de-CH");
     }
 
+    function formatRateCell(val, isBestLong, isBestShort) {
+      if (val === undefined || val === null) {
+        return `<td class="num rate-none">—</td>`;
+      }
+      let cls = "rate-zero";
+      if (val < -0.05) cls = "rate-neg";
+      else if (val > 0.05) cls = "rate-pos";
+
+      let wrapCls = "";
+      if (isBestLong) wrapCls = "best-long";
+      else if (isBestShort) wrapCls = "best-short";
+
+      const sign = val > 0 ? "+" : "";
+      const txt = `${sign}${val.toFixed(1)}%`;
+      return `<td class="num"><span class="${cls} ${wrapCls}">${txt}</span></td>`;
+    }
+
     async function loadData() {
+      const thead = document.getElementById("thead");
       const tbody = document.getElementById("tbody");
+
+      // Spalten in fester Reihenfolge für alle aktiven Börsen
+      const activeCols = ALL_VENUES.filter(v => selectedVenues.includes(v));
+
+      let headHtml = `<tr>
+        <th class="left">#</th>
+        <th class="left sticky-col ${prefs.sort === 'coin' ? 'sorted' : ''}" onclick="sortByColumn('coin')">Coin${arrowFor('coin')}</th>
+        <th class="num ${prefs.sort === 'spread' ? 'sorted' : ''}" onclick="sortByColumn('spread')">Max Spread${arrowFor('spread')}</th>
+        <th class="num ${prefs.sort === 'oi' ? 'sorted' : ''}" onclick="sortByColumn('oi')">Paar OI${arrowFor('oi')}</th>
+        <th class="left">Status</th>`;
+
+      activeCols.forEach(v => {
+        const isSorted = prefs.sort === v;
+        headHtml += `<th class="num ${isSorted ? 'sorted' : ''}" onclick="sortByColumn('${v}')">${v}${arrowFor(v)}</th>`;
+      });
+      headHtml += `</tr>`;
+      thead.innerHTML = headHtml;
+
       try {
-        const qVenues = encodeURIComponent(selectedVenues.join(","));
+        const qVenues = encodeURIComponent(activeCols.join(","));
         const qSort = encodeURIComponent(prefs.sort);
+        const qDir = encodeURIComponent(prefs.dir);
         const qAssets = encodeURIComponent(prefs.assets);
-        const res = await fetch(`/api/data?venues=${qVenues}&sort=${qSort}&assets=${qAssets}`);
-        if (!res.ok) {
-          throw new Error("HTTP " + res.status);
-        }
+        const res = await fetch(`/api/data?venues=${qVenues}&sort=${qSort}&dir=${qDir}&assets=${qAssets}`);
+        if (!res.ok) throw new Error("HTTP " + res.status);
         const json = await res.json();
 
         document.getElementById("ts").textContent = "Letzter Scan: " + (json.timestamp || "-");
         const rows = json.data || [];
-        document.getElementById("countInfo").textContent = `${selectedVenues.length} / ${ALL_VENUES.length} aktiv • Top ${rows.length}`;
+        document.getElementById("countInfo").textContent = `${activeCols.length} / ${ALL_VENUES.length} aktiv • Top ${rows.length}`;
 
         if (!rows.length) {
-          tbody.innerHTML = `<tr><td colspan="7">Keine Paare mit > $2M Paar-OI für die gewählten Filter gefunden.</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="${5 + activeCols.length}">Keine Paare mit > $2M Paar-OI für die gewählten Filter gefunden.</td></tr>`;
           return;
         }
 
-        tbody.innerHTML = rows.map((r, i) => `
-          <tr>
-            <td>${i + 1}</td>
-            <td><strong>${r.coin}</strong>${r.asset_type === "stock" ? '<span class="stock-tag">STOCK</span>' : ''}</td>
-            <td class="pos">${r.spread.toFixed(1)}%</td>
-            <td>${r.long_venue} (<span class="${r.long_apr < 0 ? 'pos' : 'neg'}">${r.long_apr.toFixed(1)}%</span>)</td>
-            <td>${r.short_venue} (<span class="${r.short_apr > 0 ? 'pos' : 'neg'}">${r.short_apr.toFixed(1)}%</span>)</td>
-            <td>${fmtUsd(r.oi)}</td>
-            <td><span class="badge ${badgeClass(r.status)}">${r.status}</span></td>
-          </tr>
-        `).join("");
+        tbody.innerHTML = rows.map((r, i) => {
+          const rates = r.rates || {};
+          let rowHtml = `<tr>
+            <td class="left">${i + 1}</td>
+            <td class="left sticky-col"><strong>${r.coin}</strong>${r.asset_type === "stock" ? '<span class="stock-tag">STOCK</span>' : ''}</td>
+            <td class="num spread-val">${r.spread.toFixed(1)}%</td>
+            <td class="num">${fmtUsd(r.oi)}</td>
+            <td class="left"><span class="badge ${badgeClass(r.status)}">${r.status}</span></td>`;
+
+          activeCols.forEach(v => {
+            rowHtml += formatRateCell(rates[v], r.long_venue === v, r.short_venue === v);
+          });
+          rowHtml += `</tr>`;
+          return rowHtml;
+        }).join("");
       } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="7" style="color:#fbbf24;">Fehler beim Laden der Daten: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${5 + activeCols.length}" style="color:#fbbf24;">Fehler beim Laden der Daten: ${err.message}</td></tr>`;
       }
     }
 
