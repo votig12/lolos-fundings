@@ -1,13 +1,400 @@
-now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+import os
+import json
+import sqlite3
+import requests
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from fastapi import FastAPI, Query
+from fastapi.responses import HTMLResponse
+from apscheduler.schedulers.background import BackgroundScheduler
+
+app = FastAPI()
+DB_PATH = "funding_history.db"
+HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+MIN_MCAP_USD = 80_000_000
+ALL_VENUES = [
+    "Bybit", "Binance", "Gate.io", "Hyperliquid", "Bitget",
+    "WhiteBIT", "XT.com", "Aster", "Lighter", "Extended", "Variational"
+]
+
+STOCK_TICKERS = {
+    "AAPL", "MSFT", "NVDA", "GOOGL", "GOOG", "AMZN", "META", "TSLA", "AVGO", "ORCL",
+    "AMD", "INTC", "QCOM", "ARM", "MU", "SMCI", "TSM", "ASML", "NFLX", "DIS",
+    "COIN", "MSTR", "HOOD", "PLTR", "CRM", "UBER", "ABNB", "SHOP", "SQ", "PYPL",
+    "JPM", "GS", "BAC", "V", "MA", "BRK", "WMT", "COST", "KO", "PEP", "MCD", "NKE",
+    "XOM", "CVX", "BA", "LMT", "CAT", "GE", "F", "GM", "RIVN", "LCID", "NIO",
+    "GME", "AMC", "RDDT", "SNOW", "CRWD", "PANW", "NOW", "ADBE", "IBM", "CSCO",
+    "LLY", "NVO", "UNH", "JNJ", "PFE", "MRNA",
+    "SPY", "QQQ", "SPX", "SPX500", "NDX", "NAS100", "DJI", "US30", "IWM", "RUT", "VIX", "MAG7"
+}
+
+
+def init_db():
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT,
+            coin TEXT,
+            oi_usd REAL,
+            spread_apr REAL,
+            long_venue TEXT,
+            long_apr REAL,
+            short_venue TEXT,
+            short_apr REAL,
+            venue_rates TEXT,
+            asset_type TEXT
+        )
+    ''')
+    c.execute("PRAGMA table_info(snapshots)")
+    cols = [row[1] for row in c.fetchall()]
+    if "venue_rates" not in cols:
+        c.execute("ALTER TABLE snapshots ADD COLUMN venue_rates TEXT")
+    if "asset_type" not in cols:
+        c.execute("ALTER TABLE snapshots ADD COLUMN asset_type TEXT DEFAULT 'crypto'")
+    conn.commit()
+    conn.close()
+
+
+def clean_symbol(sym):
+    s = sym.upper()
+    for suffix in ["-PERP", "_PERP", "-USD", "_USD", "-USDT", "_USDT", "USDT", "USDC", "-USDC", "_USDC"]:
+        if s.endswith(suffix):
+            s = s[:-len(suffix)]
+    if s.startswith("1000"):
+        s = s[4:]
+    return s
+
+
+# 1. BYBIT
+def fetch_bybit():
+    data = {}
+    try:
+        r = requests.get("https://api.bybit.com/v5/market/tickers?category=linear", headers=HEADERS, timeout=12).json()
+        for item in r.get("result", {}).get("list", []):
+            sym = item.get("symbol", "")
+            if sym.endswith("USDT"):
+                coin = clean_symbol(sym)
+                fr = float(item.get("fundingRate") or 0)
+                oi = float(item.get("openInterestValue") or 0)
+                data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi}
+    except Exception as e:
+        print("Bybit Error:", e)
+    return data
+
+
+# 2. BINANCE
+def fetch_binance():
+    data = {}
+    try:
+        intervals = {}
+        try:
+            fi = requests.get("https://fapi.binance.com/fapi/v1/fundingInfo", headers=HEADERS, timeout=10).json()
+            for x in fi:
+                intervals[x.get("symbol")] = int(x.get("fundingIntervalHours", 8))
+        except Exception:
+            pass
+
+        r = requests.get("https://fapi.binance.com/fapi/v1/premiumIndex", headers=HEADERS, timeout=12).json()
+        for item in r:
+            sym = item.get("symbol", "")
+            if sym.endswith("USDT"):
+                coin = clean_symbol(sym)
+                fr = float(item.get("lastFundingRate") or 0)
+                hrs = intervals.get(sym, 8)
+                apr = fr * (24 / hrs) * 365 * 100
+                data[coin] = {"apr": apr, "oi": 0}
+    except Exception as e:
+        print("Binance Error:", e)
+    return data
+
+
+# 3. GATE.IO
+def fetch_gateio():
+    data = {}
+    try:
+        contracts_meta = {}
+        try:
+            c_res = requests.get("https://api.gateio.ws/api/v4/futures/usdt/contracts", headers=HEADERS, timeout=12).json()
+            if isinstance(c_res, list):
+                for c in c_res:
+                    name = c.get("name", "")
+                    contracts_meta[name] = {
+                        "quanto": float(c.get("quanto_multiplier") or 1),
+                        "interval": int(c.get("funding_interval") or 28800)
+                    }
+        except Exception:
+            pass
+
+        r = requests.get("https://api.gateio.ws/api/v4/futures/usdt/tickers", headers=HEADERS, timeout=12).json()
+        if isinstance(r, list):
+            for item in r:
+                sym = item.get("contract", "")
+                if sym.endswith("_USDT"):
+                    coin = clean_symbol(sym)
+                    fr = float(item.get("funding_rate") or 0)
+                    total_size = float(item.get("total_size") or 0)
+                    mark_px = float(item.get("mark_price") or item.get("last") or 0)
+                    meta = contracts_meta.get(sym, {"quanto": 1.0, "interval": 28800})
+                    hrs = max(meta["interval"] / 3600.0, 1.0)
+                    apr = fr * (24.0 / hrs) * 365 * 100
+                    oi_usd = total_size * meta["quanto"] * mark_px
+                    data[coin] = {"apr": apr, "oi": oi_usd}
+    except Exception as e:
+        print("Gate.io Error:", e)
+    return data
+
+
+# 4. HYPERLIQUID
+def fetch_hyperliquid():
+    data = {}
+    try:
+        r = requests.post("https://api.hyperliquid.xyz/info", json={"type": "metaAndAssetCtxs"}, headers=HEADERS, timeout=12).json()
+        for meta, ctx in zip(r[0]["universe"], r[1]):
+            coin = clean_symbol(meta["name"])
+            fr_1h = float(ctx.get("funding") or 0)
+            oi_coins = float(ctx.get("openInterest") or 0)
+            mark_px = float(ctx.get("markPx") or 0)
+            data[coin] = {"apr": fr_1h * 24 * 365 * 100, "oi": oi_coins * mark_px}
+    except Exception as e:
+        print("Hyperliquid Error:", e)
+    return data
+
+
+# 5. BITGET
+def fetch_bitget():
+    data = {}
+    try:
+        r = requests.get("https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES", headers=HEADERS, timeout=12).json()
+        for item in r.get("data", []):
+            sym = item.get("symbol", "")
+            if sym.endswith("USDT"):
+                coin = clean_symbol(sym)
+                fr = float(item.get("fundingRate") or 0)
+                oi_coins = float(item.get("holdingAmount") or 0)
+                price = float(item.get("lastPr") or 0)
+                data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi_coins * price}
+    except Exception as e:
+        print("Bitget Error:", e)
+    return data
+
+
+# 6. WHITEBIT
+def fetch_whitebit():
+    data = {}
+    try:
+        r = requests.get("https://whitebit.com/api/v4/public/futures", headers=HEADERS, timeout=12).json()
+        items = r.get("result", []) if isinstance(r, dict) else r
+        for item in items:
+            if item.get("product_type") == "Perpetual":
+                ticker = item.get("ticker_id", "")
+                if ticker.endswith("_PERP"):
+                    coin = clean_symbol(ticker)
+                    fr = float(item.get("funding_rate") or 0)
+                    oi_coins = float(item.get("open_interest") or 0)
+                    price = float(item.get("index_price") or item.get("last_price") or 0)
+                    interval_min = float(item.get("funding_interval_minutes") or 480)
+                    hrs = max(interval_min / 60.0, 1.0)
+                    apr = fr * (24.0 / hrs) * 365 * 100
+                    data[coin] = {"apr": apr, "oi": oi_coins * price}
+    except Exception as e:
+        print("WhiteBIT Error:", e)
+    return data
+
+
+# 7. XT.COM
+def fetch_xt():
+    data = {}
+    try:
+        r = requests.get("https://fapi.xt.com/future/market/v1/public/cg/contracts", headers=HEADERS, timeout=12).json()
+        items = r if isinstance(r, list) else r.get("result", [])
+        for item in items:
+            sym = item.get("symbol", "")
+            if "usdt" in sym.lower():
+                coin = clean_symbol(sym)
+                fr = float(item.get("funding_rate") or 0)
+                oi_contracts = float(item.get("open_interest") or 0)
+                c_size = float(item.get("contractSize") or 1)
+                price = float(item.get("last_price") or item.get("index_price") or 0)
+                data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi_contracts * c_size * price}
+    except Exception as e:
+        print("XT Error:", e)
+    return data
+
+
+# 8. ASTER
+def fetch_aster():
+    data = {}
+    try:
+        intervals = {}
+        try:
+            fi = requests.get("https://fapi.asterdex.com/fapi/v1/fundingInfo", headers=HEADERS, timeout=10).json()
+            for x in fi:
+                intervals[x.get("symbol")] = int(x.get("fundingIntervalHours", 8))
+        except Exception:
+            pass
+        r = requests.get("https://fapi.asterdex.com/fapi/v1/premiumIndex", headers=HEADERS, timeout=12).json()
+        for item in r:
+            sym = item.get("symbol", "")
+            if sym.endswith("USDT"):
+                coin = clean_symbol(sym)
+                fr = float(item.get("lastFundingRate") or 0)
+                hrs = intervals.get(sym, 8)
+                apr = fr * (24 / hrs) * 365 * 100
+                data[coin] = {"apr": apr, "oi": 0}
+    except Exception as e:
+        print("Aster Error:", e)
+    return data
+
+
+# 9. LIGHTER
+def fetch_lighter():
+    data = {}
+    try:
+        r = requests.get("https://mainnet.zklighter.elliot.ai/api/v1/funding-rates", headers=HEADERS, timeout=12).json()
+        rates_list = r.get("funding_rates", []) if isinstance(r, dict) else r
+        for item in rates_list:
+            if item.get("exchange", "lighter").lower() == "lighter":
+                coin = clean_symbol(item.get("symbol", ""))
+                fr_8h = float(item.get("rate") or 0)
+                data[coin] = {"apr": fr_8h * 3 * 365 * 100, "oi": 0}
+    except Exception as e:
+        print("Lighter Error:", e)
+    return data
+
+
+# 10. EXTENDED
+def fetch_extended():
+    data = {}
+    try:
+        r = requests.get("https://api.starknet.extended.exchange/api/v1/info/markets", headers=HEADERS, timeout=12).json()
+        markets = r.get("data", []) if isinstance(r, dict) else r
+        for m in markets:
+            stats = m.get("marketStats", {})
+            coin = clean_symbol(m.get("assetName") or m.get("name", ""))
+            fr_1h = float(stats.get("fundingRate") or 0)
+            oi = float(stats.get("openInterest") or 0)
+            data[coin] = {"apr": fr_1h * 24 * 365 * 100, "oi": oi}
+    except Exception as e:
+        print("Extended Error:", e)
+    return data
+
+
+# 11. VARIATIONAL
+def fetch_variational():
+    data = {}
+    try:
+        r = requests.get("https://omni-client-api.prod.ap-northeast-1.variational.io/metadata/v2/stats", headers=HEADERS, timeout=12).json()
+        for item in r.get("listings", []):
+            if item.get("contract_type") == "perpetual":
+                coin = clean_symbol(item.get("ticker", ""))
+                funding = item.get("funding") or {}
+                last = funding.get("last") or {}
+                ann_rate = float(last.get("annualized_rate") or 0)
+                oi_obj = item.get("open_interest") or {}
+                oi = float(oi_obj.get("long_open_interest") or 0) + float(oi_obj.get("short_open_interest") or 0)
+                data[coin] = {"apr": ann_rate * 100, "oi": oi}
+    except Exception as e:
+        print("Variational Error:", e)
+    return data
+
+
+# COINMARKETCAP MARKET CAPS
+def fetch_cmc_marketcaps(limit=500):
+    mcaps = {}
+    best_rank = {}
+    api_key = os.getenv("CMC_API_KEY", "").strip()
+    try:
+        if api_key:
+            url = "https://pro-api.coinmarketcap.com/v1/cryptocurrency/listings/latest"
+            headers = {**HEADERS, "X-CMC_PRO_API_KEY": api_key}
+        else:
+            url = "https://pro-api.coinmarketcap.com/public-api/v1/cryptocurrency/listings/latest"
+            headers = HEADERS
+
+        r = requests.get(
+            url,
+            params={"start": 1, "limit": limit, "convert": "USD", "sort": "market_cap"},
+            headers=headers,
+            timeout=15
+        ).json()
+
+        for item in r.get("data", []):
+            sym = clean_symbol(item.get("symbol", ""))
+            if not sym:
+                continue
+            rank = int(item.get("cmc_rank") or 999999)
+            quote_usd = (item.get("quote") or {}).get("USD") or {}
+            mcap = float(quote_usd.get("market_cap") or 0)
+            if sym not in best_rank or rank < best_rank[sym]:
+                best_rank[sym] = rank
+                mcaps[sym] = mcap
+    except Exception as e:
+        print("CMC Error:", e)
+    return mcaps
+
+
+def update_all_data():
+    print(f"[{datetime.now()}] Starte 11-Börsen-Scan...")
+    fetchers = {
+        "Bybit": fetch_bybit,
+        "Binance": fetch_binance,
+        "Gate.io": fetch_gateio,
+        "Hyperliquid": fetch_hyperliquid,
+        "Bitget": fetch_bitget,
+        "WhiteBIT": fetch_whitebit,
+        "XT.com": fetch_xt,
+        "Aster": fetch_aster,
+        "Lighter": fetch_lighter,
+        "Extended": fetch_extended,
+        "Variational": fetch_variational,
+    }
+
+    venues = {}
+    with ThreadPoolExecutor(max_workers=12) as executor:
+        futures = {name: executor.submit(fn) for name, fn in fetchers.items()}
+        cmc_future = executor.submit(fetch_cmc_marketcaps, 500)
+
+        for name, fut in futures.items():
+            venues[name] = fut.result()
+            print(f"  -> {name}: {len(venues[name])} Coins geladen")
+
+        cmc_mcaps = cmc_future.result()
+        print(f"  -> CoinMarketCap: {len(cmc_mcaps)} Symbole geladen")
+
+    all_coins = set()
+    for v_data in venues.values():
+        all_coins.update(v_data.keys())
+
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
 
     for coin in all_coins:
         if not coin:
             continue
-        # ...
+
+        is_stock = coin in STOCK_TICKERS
+        asset_type = "stock" if is_stock else "crypto"
+
+        if not is_stock and cmc_mcaps and cmc_mcaps.get(coin, 0) <= MIN_MCAP_USD:
+            continue
+
+        venue_map = {}
+        for v_name, v_data in venues.items():
+            if coin in v_data:
+                venue_map[v_name] = {
+                    "apr": v_data[coin]["apr"],
+                    "oi": float(v_data[coin].get("oi") or 0.0)
+                }
+
         if len(venue_map) >= 2:
-            # ...
+            short_venue = max(venue_map, key=lambda k: venue_map[k]["apr"])
+            long_venue = min(venue_map, key=lambda k: venue_map[k]["apr"])
+            spread = venue_map[short_venue]["apr"] - venue_map[long_venue]["apr"]
+            pair_oi = venue_map[long_venue]["oi"] + venue_map[short_venue]["oi"]
+
             c.execute('''
                 INSERT INTO snapshots (timestamp, coin, oi_usd, spread_apr, long_venue, long_apr, short_venue, short_apr, venue_rates, asset_type)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -26,3 +413,44 @@ now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     conn.commit()
     conn.close()
+    print("11-Börsen-Scan abgeschlossen.")
+
+
+def eval_pair_for_venues(row, active_set):
+    _, ts, coin, oi_legacy, spread_legacy, l_ven_legacy, l_apr_legacy, s_ven_legacy, s_apr_legacy, venue_rates_json = row[:10]
+    asset_type = row[10] if len(row) > 10 and row[10] else ("stock" if coin in STOCK_TICKERS else "crypto")
+
+    if venue_rates_json:
+        try:
+            v_map = json.loads(venue_rates_json)
+            filtered = {k: v for k, v in v_map.items() if k in active_set}
+            if len(filtered) < 2:
+                return None
+            short_v = max(filtered, key=lambda k: filtered[k]["apr"])
+            long_v = min(filtered, key=lambda k: filtered[k]["apr"])
+            spread = filtered[short_v]["apr"] - filtered[long_v]["apr"]
+            pair_oi = float(filtered[long_v].get("oi", 0)) + float(filtered[short_v].get("oi", 0))
+            if pair_oi <= 2_000_000:
+                return None
+            rates_only = {k: round(float(v["apr"]), 2) for k, v in filtered.items()}
+            return {
+                "coin": coin,
+                "asset_type": asset_type,
+                "oi": pair_oi,
+                "spread": spread,
+                "long_venue": long_v,
+                "long_apr": filtered[long_v]["apr"],
+                "short_venue": short_v,
+                "short_apr": filtered[short_v]["apr"],
+                "rates": rates_only
+            }
+        except Exception:
+            pass
+
+    if l_ven_legacy in active_set and s_ven_legacy in active_set and oi_legacy > 2_000_000:
+        return {
+            "coin": coin,
+            "asset_type": asset_type,
+            "oi": oi_legacy,
+            "spread": spread_legacy,
+            "long_venue
