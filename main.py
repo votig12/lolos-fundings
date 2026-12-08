@@ -152,3 +152,61 @@ def fetch_hyperliquid():
             fr_1h = float(ctx.get("funding") or 0)
             oi_coins = float(ctx.get("openInterest") or 0)
             mark_px = float(ctx.get("markPx") or 0)
+            data[coin] = {"apr": fr_1h * 24 * 365 * 100, "oi": oi_coins * mark_px}
+    except Exception as e:
+        print("Hyperliquid Error:", e)
+    return data
+
+
+def fetch_bitget():
+    data = {}
+    try:
+        r = requests.get("https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES", headers=HEADERS, timeout=12).json()
+        for item in r.get("data", []):
+            sym = item.get("symbol", "")
+            if sym.endswith("USDT"):
+                coin = clean_symbol(sym)
+                fr = float(item.get("fundingRate") or 0)
+                oi_coins = float(item.get("holdingAmount") or 0)
+                price = float(item.get("lastPr") or 0)
+                data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi_coins * price}
+    except Exception as e:
+        print("Bitget Error:", e)
+    return data
+
+
+def fetch_whitebit():
+    data = {}
+    try:
+        r = requests.get("https://whitebit.com/api/v4/public/futures", headers=HEADERS, timeout=12).json()
+        items = r.get("result", []) if isinstance(r, dict) else r
+        for item in items:
+            if item.get("product_type") == "Perpetual":
+                ticker = item.get("ticker_id", "")
+                if ticker.endswith("_PERP"):
+                    coin = clean_symbol(ticker)
+                    fr = float(item.get("funding_rate") or 0)
+                    oi_coins = float(item.get("open_interest") or 0)
+                    price = float(item.get("index_price") or item.get("last_price") or 0)
+                    interval_min = float(item.get("funding_interval_minutes") or 480)
+                    hrs = max(interval_min / 60.0, 1.0)
+                    apr = fr * (24.0 / hrs) * 365 * 100
+                    data[coin] = {"apr": apr, "oi": oi_coins * price}
+    except Exception as e:
+        print("WhiteBIT Error:", e)
+    return data
+
+
+def fetch_xt():
+    data = {}
+    try:
+        r = requests.get("https://fapi.xt.com/future/market/v1/public/cg/contracts", headers=HEADERS, timeout=12).json()
+        items = r if isinstance(r, list) else r.get("result", [])
+        for item in items:
+            sym = item.get("symbol", "")
+            if "usdt" in sym.lower():
+                coin = clean_symbol(sym)
+                fr = float(item.get("funding_rate") or 0)
+                oi_contracts = float(item.get("open_interest") or 0)
+                c_size = float(item.get("contractSize") or 1)
+                price = float(item.get("last_
