@@ -435,4 +435,4 @@ def eval_pair_for_venues(row, active_set):
         except Exception:
             pass
 
-    if l_ven_
+    if l_ven_legacy in active_set and s_ven_legacy in active_set and oi_legacy > 2_000_000:
