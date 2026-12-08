@@ -238,7 +238,7 @@ def fetch_aster():
                 data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi_contracts * c_size * price}
 except Exception as e:
         print("XT Error:", e)
-    return data
+return data
 
 
 def fetch_aster():
