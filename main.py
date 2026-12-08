@@ -230,3 +230,9 @@ def fetch_aster():
         for item in r:
             sym = item.get("symbol", "")
             if "usdt" in sym.lower():
+                coin = clean_symbol(sym)
+                fr = float(item.get("funding_rate") or 0)
+                oi_contracts = float(item.get("open_interest") or 0)
+                c_size = float(item.get("contractSize") or 1)
+                price = float(item.get("last_price") or item.get("index_price") or 0)
+                data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi_contracts * c_size * price}
