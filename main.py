@@ -96,4 +96,59 @@ def fetch_binance():
 
         r = requests.get("https://fapi.binance.com/fapi/v1/premiumIndex", headers=HEADERS, timeout=12).json()
         for item in r:
-            sym = item.get("
+            sym = item.get("symbol", "")
+            if sym.endswith("USDT"):
+                coin = clean_symbol(sym)
+                fr = float(item.get("lastFundingRate") or 0)
+                hrs = intervals.get(sym, 8)
+                apr = fr * (24 / hrs) * 365 * 100
+                data[coin] = {"apr": apr, "oi": 0}
+    except Exception as e:
+        print("Binance Error:", e)
+    return data
+
+
+def fetch_gateio():
+    data = {}
+    try:
+        contracts_meta = {}
+        try:
+            c_res = requests.get("https://api.gateio.ws/api/v4/futures/usdt/contracts", headers=HEADERS, timeout=12).json()
+            if isinstance(c_res, list):
+                for c in c_res:
+                    name = c.get("name", "")
+                    contracts_meta[name] = {
+                        "quanto": float(c.get("quanto_multiplier") or 1),
+                        "interval": int(c.get("funding_interval") or 28800)
+                    }
+        except Exception:
+            pass
+
+        r = requests.get("https://api.gateio.ws/api/v4/futures/usdt/tickers", headers=HEADERS, timeout=12).json()
+        if isinstance(r, list):
+            for item in r:
+                sym = item.get("contract", "")
+                if sym.endswith("_USDT"):
+                    coin = clean_symbol(sym)
+                    fr = float(item.get("funding_rate") or 0)
+                    total_size = float(item.get("total_size") or 0)
+                    mark_px = float(item.get("mark_price") or item.get("last") or 0)
+                    meta = contracts_meta.get(sym, {"quanto": 1.0, "interval": 28800})
+                    hrs = max(meta["interval"] / 3600.0, 1.0)
+                    apr = fr * (24.0 / hrs) * 365 * 100
+                    oi_usd = total_size * meta["quanto"] * mark_px
+                    data[coin] = {"apr": apr, "oi": oi_usd}
+    except Exception as e:
+        print("Gate.io Error:", e)
+    return data
+
+
+def fetch_hyperliquid():
+    data = {}
+    try:
+        r = requests.post("https://api.hyperliquid.xyz/info", json={"type": "metaAndAssetCtxs"}, headers=HEADERS, timeout=12).json()
+        for meta, ctx in zip(r[0]["universe"], r[1]):
+            coin = clean_symbol(meta["name"])
+            fr_1h = float(ctx.get("funding") or 0)
+            oi_coins = float(ctx.get("openInterest") or 0)
+            mark_px = float(ctx.get("markPx") or 0
