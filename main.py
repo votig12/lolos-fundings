@@ -187,7 +187,7 @@ def fetch_whitebit():
                     coin = clean_symbol(ticker)
                     fr = float(item.get("funding_rate") or 0)
                     oi_coins = float(item.get("open_interest") or 0)
-                    price = float(item.get("index_price") or item.get("last_price") or 0)
+                    price = float(item.get("last_price") or item.get("index_price") or 0)
                     interval_min = float(item.get("funding_interval_minutes") or 480)
                     hrs = max(interval_min / 60.0, 1.0)
                     apr = fr * (24.0 / hrs) * 365 * 100
@@ -209,4 +209,57 @@ def fetch_xt():
                 fr = float(item.get("funding_rate") or 0)
                 oi_contracts = float(item.get("open_interest") or 0)
                 c_size = float(item.get("contractSize") or 1)
-         price = float(item.get("last_price") or item.get("index_price") or 0)
+                price = float(item.get("last_price") or item.get("index_price") or 0)
+                data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi_contracts * c_size * price}
+    except Exception as e:
+        print("XT Error:", e)
+    return data
+
+
+def fetch_aster():
+    data = {}
+    try:
+        intervals = {}
+        try:
+            fi = requests.get("https://fapi.asterdex.com/fapi/v1/fundingInfo", headers=HEADERS, timeout=10).json()
+            for x in fi:
+                intervals[x.get("symbol")] = int(x.get("fundingIntervalHours", 8))
+        except Exception:
+            pass
+        r = requests.get("https://fapi.asterdex.com/fapi/v1/premiumIndex", headers=HEADERS, timeout=12).json()
+        for item in r:
+            sym = item.get("symbol", "")
+            if sym.endswith("USDT"):
+                coin = clean_symbol(sym)
+                fr = float(item.get("lastFundingRate") or 0)
+                hrs = intervals.get(sym, 8)
+                apr = fr * (24 / hrs) * 365 * 100
+                data[coin] = {"apr": apr, "oi": 0}
+    except Exception as e:
+        print("Aster Error:", e)
+    return data
+
+
+def fetch_lighter():
+    data = {}
+    try:
+        r = requests.get("https://mainnet.zklighter.elliot.ai/api/v1/funding-rates", headers=HEADERS, timeout=12).json()
+        rates_list = r.get("funding_rates", []) if isinstance(r, dict) else r
+        for item in rates_list:
+            if item.get("exchange", "lighter").lower() == "lighter":
+                coin = clean_symbol(item.get("symbol", ""))
+                fr_8h = float(item.get("rate") or 0)
+                data[coin] = {"apr": fr_8h * 3 * 365 * 100, "oi": 0}
+    except Exception as e:
+        print("Lighter Error:", e)
+    return data
+
+
+def fetch_extended():
+    data = {}
+    try:
+        r = requests.get("https://api.starknet.extended.exchange/api/v1/info/markets", headers=HEADERS, timeout=12).json()
+        markets = r.get("data", []) if isinstance(r, dict) else r
+        for m in markets:
+            stats = m.get("marketStats", {})
+            coin = clean_symbol(m.get("assetName")
