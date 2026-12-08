@@ -151,4 +151,4 @@ def fetch_hyperliquid():
             coin = clean_symbol(meta["name"])
             fr_1h = float(ctx.get("funding") or 0)
             oi_coins = float(ctx.get("openInterest") or 0)
-            mark_px = float(ctx.get("markPx") or 0
+            mark_px = float(ctx.get("markPx") or 0)
