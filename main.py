@@ -542,7 +542,7 @@ def startup_event():
     init_db()
     update_all_data()
     scheduler = BackgroundScheduler()
-    scheduler.add_job(update_all_data, 'interval', hours=4)
+    scheduler.add_job(update_all_data, 'interval', hours=1)
     scheduler.start()
 
 
