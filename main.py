@@ -544,10 +544,6 @@ def ping():
 
 @app.on_event("startup")
 def startup_event():
-
-
-@app.on_event("startup")
-def startup_event():
     init_db()
     update_all_data()
     scheduler = BackgroundScheduler()
