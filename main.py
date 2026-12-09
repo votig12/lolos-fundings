@@ -537,6 +537,15 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
     return results, latest_ts
 
 
+@app.get("/ping")
+def ping():
+    return {"ok": True}
+
+
+@app.on_event("startup")
+def startup_event():
+
+
 @app.on_event("startup")
 def startup_event():
     init_db()
