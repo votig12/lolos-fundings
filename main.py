@@ -4,7 +4,7 @@ import sqlite3
 import requests
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Query, Response
 from fastapi.responses import HTMLResponse
 from apscheduler.schedulers.background import BackgroundScheduler
 
