@@ -542,6 +542,11 @@ def ping():
     return {"ok": True}
 
 
+@app.head("/ping")
+def ping_head():
+    return Response(status_code=200)
+
+
 @app.on_event("startup")
 def startup_event():
     init_db()
