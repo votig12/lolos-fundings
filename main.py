@@ -516,15 +516,15 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
             ev = eval_pair_for_venues(h_row, active_set)
             if ev:
                 valid_hist.append(ev)
-            if len(valid_hist) == 6:
+            if len(valid_hist) == 12:
                 break
 
         flips = sum(1 for h in valid_hist if h["long_venue"] != l_ven or h["short_venue"] != s_ven)
 
         if len(valid_hist) < 2:
             status = "NEU (Beobachten)"
-        elif len(valid_hist) < 6:
-            status = f"AUFBAU ({len(valid_hist)}/6 Scans)"
+        elif len(valid_hist) < 12:
+            status = f"AUFBAU ({len(valid_hist)}/12 Scans)"
         elif flips == 0 and spread > 25:
             status = "STABIL"
         else:
