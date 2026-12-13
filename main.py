@@ -454,6 +454,15 @@ def eval_pair_for_venues(row, active_set):
         }
     return None
 
+def venue_apr_range(hist_list, venue_name):
+    vals = [
+        float(h["rates"][venue_name])
+        for h in hist_list
+        if venue_name in h.get("rates", {})
+    ]
+    if len(vals) < 2:
+        return None
+    return max(vals) - min(vals)
 
 def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asset_filter="crypto"):
     active_set = set(selected_venues)
