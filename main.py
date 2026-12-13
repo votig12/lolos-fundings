@@ -528,16 +528,19 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
             if len(valid_hist) == 12:
                 break
 
-        flips = sum(1 for h in valid_hist if h["long_venue"] != l_ven or h["short_venue"] != s_ven)
+        long_swing = venue_apr_range(valid_hist, l_ven)
+        short_swing = venue_apr_range(valid_hist, s_ven)
+        swings = [x for x in (long_swing, short_swing) if x is not None]
+        max_swing = max(swings) if swings else 0.0
 
         if len(valid_hist) < 2:
             status = "NEU (Beobachten)"
         elif len(valid_hist) < 12:
             status = f"AUFBAU ({len(valid_hist)}/12 Scans)"
-        elif flips == 0 and spread > 25:
+        elif max_swing <= 30 and spread > 25:
             status = "STABIL"
         else:
-            status = f"UNRUHIG ({flips}x Wechsel)"
+            status = f"UNRUHIG (APR-Spanne {max_swing:.0f}%)"
 
         item["status"] = status
         results.append(item)
