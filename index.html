@@ -25,6 +25,36 @@
     .chip.active-alt { background: #7c3aed; border-color: #a78bfa; color: #ffffff; }
     .warn { color: #fbbf24; font-size: 0.82rem; margin-top: 8px; display: none; }
 
+    /* Running Trades Box */
+    .running-panel { background: #1e293b; border: 1px solid #475569; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+    .running-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 10px; }
+    .run-card {
+      background: #0f172a; border-radius: 9px; padding: 11px 12px; border: 1px solid #334155;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .run-card.green { border-left: 5px solid #22c55e; }
+    .run-card.yellow { border-left: 5px solid #eab308; background: rgba(234, 179, 8, 0.06); }
+    .run-card.red { border-left: 5px solid #ef4444; background: rgba(239, 68, 68, 0.12); border-color: #b91c1c; }
+    .run-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .run-coin { font-size: 1rem; font-weight: 700; color: #f8fafc; }
+    .run-legs { font-size: 0.82rem; color: #cbd5e1; display: flex; justify-content: space-between; gap: 8px; }
+    .run-badge { padding: 3px 8px; border-radius: 6px; font-size: 0.74rem; font-weight: 700; }
+    .run-badge.green { background: #14532d; color: #86efac; }
+    .run-badge.yellow { background: #713f12; color: #fde047; }
+    .run-badge.red { background: #7f1d1d; color: #fca5a5; }
+    .stop-btn {
+      background: #334155; color: #e2e8f0; border: none; border-radius: 6px;
+      padding: 4px 8px; font-size: 0.74rem; font-weight: 600; cursor: pointer;
+    }
+    .stop-btn:hover { background: #dc2626; color: #fff; }
+
+    .track-btn {
+      background: #0f172a; color: #94a3b8; border: 1px solid #475569; border-radius: 6px;
+      padding: 4px 8px; font-size: 0.74rem; font-weight: 600; cursor: pointer;
+    }
+    .track-btn:hover { border-color: #38bdf8; color: #38bdf8; }
+    .track-btn.is-running { background: #14532d; border-color: #22c55e; color: #86efac; }
+
     .options-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; }
     .option-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .option-label { font-size: 0.82rem; color: #94a3b8; font-weight: 600; }
@@ -72,6 +102,14 @@
       <button type="button" class="refresh" id="refreshBtn" onclick="triggerRefresh()">Jetzt neu scannen</button>
     </div>
 
+    <div class="running-panel" id="runningPanel" style="display:none;">
+      <div class="panel-title">
+        <span><strong>Meine Running Trades</strong> (Grün = Im Plus • Gelb = Gleichstand / ≤ +5% • Rot = Im Minus / zahlt drauf)</span>
+        <span id="runningCount">0 aktiv</span>
+      </div>
+      <div class="running-grid" id="runningGrid"></div>
+    </div>
+
     <div class="panel">
       <div class="panel-title">
         <span>Aktive Börsen (min. 2 aktiv • klicke unten auf einen Börsen-Spaltenkopf zum Sortieren ↑↓):</span>
@@ -89,7 +127,7 @@
           <button type="button" class="chip" id="assetAllBtn" onclick="setAssets('all')">Krypto + Stocks</button>
         </div>
         <div class="hint">
-          Tipp: Klick auf Spaltenkopf (z. B. <strong>Bybit</strong>, <strong>Gate.io</strong>, <strong>WhiteBIT</strong>, <strong>Spread</strong>, <strong>OI</strong>) wechselt zwischen <strong>↓ (höchste)</strong> und <strong>↑ (tiefste)</strong>.
+          Tipp: Klick auf <strong>▶ Tracken</strong> merkt dir dein Paar ganz oben mit Live-Ampel.
         </div>
       </div>
     </div>
@@ -109,6 +147,9 @@
     ];
     const STORAGE_KEY = "lolos_selected_venues_v7";
     const PREFS_KEY = "lolos_matrix_prefs_v1";
+    const RUNNING_BACKUP_KEY = "lolos_running_trades_v1";
+
+    let runningList = [];
 
     let selectedVenues = [...ALL_VENUES];
     try {
@@ -134,6 +175,116 @@
         localStorage.setItem(STORAGE_KEY, JSON.stringify(selectedVenues));
         localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
       } catch (e) {}
+    }
+
+    function saveRunningBackup(list) {
+      try {
+        const minimal = list.map(x => ({
+          coin: x.coin,
+          long_venue: x.long_venue,
+          short_venue: x.short_venue
+        }));
+        localStorage.setItem(RUNNING_BACKUP_KEY, JSON.stringify(minimal));
+      } catch (e) {}
+    }
+
+    async function syncRunningFromBackupIfNeeded(serverRunning) {
+      if (serverRunning && serverRunning.length > 0) {
+        saveRunningBackup(serverRunning);
+        return serverRunning;
+      }
+      try {
+        const backup = JSON.parse(localStorage.getItem(RUNNING_BACKUP_KEY) || "[]");
+        if (Array.isArray(backup) && backup.length > 0) {
+          for (const item of backup) {
+            await fetch("/api/running", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(item)
+            });
+          }
+          const res = await fetch("/api/running");
+          const data = await res.json();
+          return data.running || [];
+        }
+      } catch (e) {}
+      return serverRunning || [];
+    }
+
+    function isTradeRunning(coin, longVenue, shortVenue) {
+      return runningList.some(
+        t => t.coin === coin && t.long_venue === longVenue && t.short_venue === shortVenue
+      );
+    }
+
+    function fmtSignedApr(val) {
+      if (val === null || val === undefined) return "—";
+      const sign = val > 0 ? "+" : "";
+      return `${sign}${val.toFixed(1)}%`;
+    }
+
+    function renderRunningPanel() {
+      const panel = document.getElementById("runningPanel");
+      const grid = document.getElementById("runningGrid");
+      const countEl = document.getElementById("runningCount");
+
+      if (!runningList || runningList.length === 0) {
+        panel.style.display = "none";
+        return;
+      }
+
+      panel.style.display = "block";
+      countEl.textContent = `${runningList.length} aktiv`;
+
+      grid.innerHTML = runningList.map(t => {
+        const longEarn = t.long_apr !== null ? -t.long_apr : null;
+        const shortEarn = t.short_apr !== null ? t.short_apr : null;
+
+        return `
+          <div class="run-card ${t.health}">
+            <div class="run-top">
+              <div>
+                <span class="run-coin">${t.coin}</span>
+                <span class="run-badge ${t.health}" style="margin-left:6px;">${t.health_label}</span>
+              </div>
+              <button type="button" class="stop-btn" onclick="removeRunning('${t.coin}', '${t.long_venue}', '${t.short_venue}')">✕ Stop</button>
+            </div>
+            <div class="run-legs">
+              <span><strong>LONG</strong> ${t.long_venue}: Rate ${fmtSignedApr(t.long_apr)} (du: ${fmtSignedApr(longEarn)})</span>
+            </div>
+            <div class="run-legs">
+              <span><strong>SHORT</strong> ${t.short_venue}: Rate ${fmtSignedApr(t.short_apr)} (du: ${fmtSignedApr(shortEarn)})</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function toggleRunning(coin, longVenue, shortVenue) {
+      if (isTradeRunning(coin, longVenue, shortVenue)) {
+        await removeRunning(coin, longVenue, shortVenue);
+      } else {
+        const res = await fetch("/api/running", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ coin, long_venue: longVenue, short_venue: shortVenue })
+        });
+        const data = await res.json();
+        runningList = data.running || [];
+        saveRunningBackup(runningList);
+        renderRunningPanel();
+        loadData();
+      }
+    }
+
+    async function removeRunning(coin, longVenue, shortVenue) {
+      const q = `coin=${encodeURIComponent(coin)}&long_venue=${encodeURIComponent(longVenue)}&short_venue=${encodeURIComponent(shortVenue)}`;
+      const res = await fetch(`/api/running?${q}`, { method: "DELETE" });
+      const data = await res.json();
+      runningList = data.running || [];
+      saveRunningBackup(runningList);
+      renderRunningPanel();
+      loadData();
     }
 
     function renderControls() {
@@ -233,12 +384,12 @@
       const thead = document.getElementById("thead");
       const tbody = document.getElementById("tbody");
 
-      // Spalten in fester Reihenfolge für alle aktiven Börsen
       const activeCols = ALL_VENUES.filter(v => selectedVenues.includes(v));
 
       let headHtml = `<tr>
         <th class="left">#</th>
         <th class="left sticky-col ${prefs.sort === 'coin' ? 'sorted' : ''}" onclick="sortByColumn('coin')">Coin${arrowFor('coin')}</th>
+        <th class="left">Trade</th>
         <th class="num ${prefs.sort === 'spread' ? 'sorted' : ''}" onclick="sortByColumn('spread')">Max Spread${arrowFor('spread')}</th>
         <th class="num ${prefs.sort === 'oi' ? 'sorted' : ''}" onclick="sortByColumn('oi')">Paar OI${arrowFor('oi')}</th>
         <th class="left">Status</th>`;
@@ -259,20 +410,28 @@
         if (!res.ok) throw new Error("HTTP " + res.status);
         const json = await res.json();
 
+        runningList = await syncRunningFromBackupIfNeeded(json.running || []);
+        renderRunningPanel();
+
         document.getElementById("ts").textContent = "Letzter Scan: " + (json.timestamp || "-");
         const rows = json.data || [];
         document.getElementById("countInfo").textContent = `${activeCols.length} / ${ALL_VENUES.length} aktiv • Top ${rows.length}`;
 
         if (!rows.length) {
-          tbody.innerHTML = `<tr><td colspan="${5 + activeCols.length}">Keine Paare mit > $2M Paar-OI für die gewählten Filter gefunden.</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="${6 + activeCols.length}">Keine Paare mit > $2M Paar-OI für die gewählten Filter gefunden.</td></tr>`;
           return;
         }
 
         tbody.innerHTML = rows.map((r, i) => {
           const rates = r.rates || {};
+          const running = isTradeRunning(r.coin, r.long_venue, r.short_venue);
+          const btnClass = running ? "track-btn is-running" : "track-btn";
+          const btnText = running ? "● RUNNING" : "▶ Tracken";
+
           let rowHtml = `<tr>
             <td class="left">${i + 1}</td>
             <td class="left sticky-col"><strong>${r.coin}</strong>${r.asset_type === "stock" ? '<span class="stock-tag">STOCK</span>' : ''}</td>
+            <td class="left"><button type="button" class="${btnClass}" onclick="toggleRunning('${r.coin}', '${r.long_venue}', '${r.short_venue}')">${btnText}</button></td>
             <td class="num spread-val">${r.spread.toFixed(1)}%</td>
             <td class="num">${fmtUsd(r.oi)}</td>
             <td class="left"><span class="badge ${badgeClass(r.status)}">${r.status}</span></td>`;
@@ -284,7 +443,7 @@
           return rowHtml;
         }).join("");
       } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="${5 + activeCols.length}" style="color:#fbbf24;">Fehler beim Laden der Daten: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${6 + activeCols.length}" style="color:#fbbf24;">Fehler beim Laden der Daten: ${err.message}</td></tr>`;
       }
     }
 
