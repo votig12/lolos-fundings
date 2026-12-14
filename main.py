@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from fastapi import FastAPI, Query, Response
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
 from apscheduler.schedulers.background import BackgroundScheduler
 
 app = FastAPI()
@@ -32,6 +33,12 @@ STOCK_TICKERS = {
 }
 
 
+class RunningTradeIn(BaseModel):
+    coin: str
+    long_venue: str
+    short_venue: str
+
+
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
@@ -48,6 +55,16 @@ def init_db():
             short_apr REAL,
             venue_rates TEXT,
             asset_type TEXT
+        )
+    ''')
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS running_trades (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            coin TEXT NOT NULL,
+            long_venue TEXT NOT NULL,
+            short_venue TEXT NOT NULL,
+            created_at TEXT,
+            UNIQUE(coin, long_venue, short_venue)
         )
     ''')
     c.execute("PRAGMA table_info(snapshots)")
@@ -427,7 +444,6 @@ def build_top_pairs_for_row(row, active_set, max_pairs=MAX_PAIRS_PER_COIN):
             venue_names = list(filtered.keys())
             pair_candidates = []
 
-            # Alle ungeordneten Börsen-Paare prüfen und Richtung nach APR (niedrig = Long, hoch = Short) festlegen
             for i in range(len(venue_names)):
                 for j in range(i + 1, len(venue_names)):
                     v1, v2 = venue_names[i], venue_names[j]
@@ -577,7 +593,7 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
     else:
         candidates.sort(key=lambda x: x["spread"], reverse=reverse)
 
-    top_150 = candidates[:100]
+    top_150 = candidates[:150]
 
     results = []
     for item in top_150:
@@ -631,6 +647,93 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
     return results, latest_ts
 
 
+def evaluate_running_trades():
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute("SELECT id, coin, long_venue, short_venue, created_at FROM running_trades ORDER BY id DESC")
+    trades = c.fetchall()
+
+    if not trades:
+        conn.close()
+        return []
+
+    c.execute("SELECT DISTINCT timestamp FROM snapshots ORDER BY id DESC LIMIT 1")
+    ts_row = c.fetchone()
+    latest_by_coin = {}
+    if ts_row:
+        c.execute("SELECT coin, venue_rates, long_venue, long_apr, short_venue, short_apr FROM snapshots WHERE timestamp = ?", (ts_row[0],))
+        for r in c.fetchall():
+            latest_by_coin[r[0]] = r
+
+    evaluated = []
+    for t_id, coin, long_v, short_v, created_at in trades:
+        snap = latest_by_coin.get(coin)
+        long_apr = None
+        short_apr = None
+
+        if snap:
+            _, v_json, l_leg, l_apr_leg, s_leg, s_apr_leg = snap
+            if v_json:
+                try:
+                    v_map = json.loads(v_json)
+                    if long_v in v_map:
+                        long_apr = float(v_map[long_v]["apr"])
+                    if short_v in v_map:
+                        short_apr = float(v_map[short_v]["apr"])
+                except Exception:
+                    pass
+            if long_apr is None and l_leg == long_v:
+                long_apr = float(l_apr_leg)
+            if short_apr is None and s_leg == short_v:
+                short_apr = float(s_apr_leg)
+
+        if long_apr is None or short_apr is None:
+            evaluated.append({
+                "id": t_id,
+                "coin": coin,
+                "long_venue": long_v,
+                "short_venue": short_v,
+                "long_apr": long_apr,
+                "short_apr": short_apr,
+                "net_apr": None,
+                "health": "yellow",
+                "health_label": "KEINE LIVE-DATEN",
+                "created_at": created_at
+            })
+            continue
+
+        # Bei Long: negative APR = du kassierst (-long_apr), positive APR = du zahlst
+        # Bei Short: positive APR = du kassierst (+short_apr), negative APR = du zahlst
+        # Netto-APR = short_apr - long_apr
+        net_apr = round(short_apr - long_apr, 2)
+
+        if net_apr < 0:
+            health = "red"
+            health_label = f"IM MINUS ({net_apr:.1f}% APR)"
+        elif net_apr <= 5.0:
+            health = "yellow"
+            health_label = f"GLEICHSTAND / KNAPP (+{net_apr:.1f}% APR)"
+        else:
+            health = "green"
+            health_label = f"IM PLUS (+{net_apr:.1f}% APR)"
+
+        evaluated.append({
+            "id": t_id,
+            "coin": coin,
+            "long_venue": long_v,
+            "short_venue": short_v,
+            "long_apr": round(long_apr, 2),
+            "short_apr": round(short_apr, 2),
+            "net_apr": net_apr,
+            "health": health,
+            "health_label": health_label,
+            "created_at": created_at
+        })
+
+    conn.close()
+    return evaluated
+
+
 @app.get("/ping")
 def ping():
     return {"ok": True}
@@ -665,11 +768,54 @@ def api_data(
 ):
     selected = [v.strip() for v in venues.split(",") if v.strip() in ALL_VENUES]
     if len(selected) < 2:
-        return {"timestamp": "Bitte mindestens 2 Boersen auswaehlen", "data": [], "error": "MIN_2_VENUES"}
+        return {"timestamp": "Bitte mindestens 2 Boersen auswaehlen", "data": [], "running": [], "error": "MIN_2_VENUES"}
     sort_dir = "asc" if dir == "asc" else "desc"
     asset_filter = "all" if assets == "all" else "crypto"
     rows, ts = get_latest_analyzed(selected, sort_by=sort, sort_dir=sort_dir, asset_filter=asset_filter)
-    return {"timestamp": ts, "data": rows}
+    running = evaluate_running_trades()
+    return {"timestamp": ts, "data": rows, "running": running}
+
+
+@app.get("/api/running")
+def get_running():
+    return {"running": evaluate_running_trades()}
+
+
+@app.post("/api/running")
+def add_running(trade: RunningTradeIn):
+    coin = trade.coin.strip().upper()
+    long_v = trade.long_venue.strip()
+    short_v = trade.short_venue.strip()
+    if not coin or not long_v or not short_v or long_v == short_v:
+        return {"ok": False, "error": "Ungueltiges Paar"}
+
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    c.execute('''
+        INSERT OR IGNORE INTO running_trades (coin, long_venue, short_venue, created_at)
+        VALUES (?, ?, ?, ?)
+    ''', (coin, long_v, short_v, now_str))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "running": evaluate_running_trades()}
+
+
+@app.delete("/api/running")
+def delete_running(
+    coin: str = Query(...),
+    long_venue: str = Query(...),
+    short_venue: str = Query(...)
+):
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute('''
+        DELETE FROM running_trades
+        WHERE coin = ? AND long_venue = ? AND short_venue = ?
+    ''', (coin.strip().upper(), long_venue.strip(), short_venue.strip()))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "running": evaluate_running_trades()}
 
 
 @app.post("/api/refresh")
