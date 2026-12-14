@@ -1,3 +1,216 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lolos Funding Arbitrage</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 14px; }
+    .container { max-width: 1450px; margin: 0 auto; }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+    h1 { font-size: 1.35rem; margin: 0; }
+    .meta { font-size: 0.85rem; color: #94a3b8; }
+    button.refresh { background: #2563eb; color: white; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+    button.refresh:disabled { opacity: 0.6; cursor: wait; }
+
+    .panel { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+    .panel-title { font-size: 0.82rem; color: #94a3b8; margin-bottom: 8px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+    .chip-list { display: flex; flex-wrap: wrap; gap: 7px; }
+    .chip {
+      padding: 7px 12px; border-radius: 999px; border: 1px solid #475569;
+      background: #0f172a; color: #94a3b8; font-size: 0.82rem; font-weight: 600;
+      cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
+    }
+    .chip.active { background: #0284c7; border-color: #38bdf8; color: #ffffff; }
+    .chip.active-alt { background: #7c3aed; border-color: #a78bfa; color: #ffffff; }
+    .warn { color: #fbbf24; font-size: 0.82rem; margin-top: 8px; display: none; }
+
+    /* Manual Trade Form */
+    .manual-form {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    }
+    .manual-input, .manual-select {
+      background: #0f172a; color: #f8fafc; border: 1px solid #475569;
+      border-radius: 7px; padding: 7px 10px; font-size: 0.82rem;
+    }
+    .manual-input:focus, .manual-select:focus { outline: none; border-color: #38bdf8; }
+    .manual-coin { width: 120px; text-transform: uppercase; font-weight: 600; }
+    .manual-qty { width: 135px; }
+    .manual-add-btn {
+      background: #16a34a; color: #ffffff; border: none; border-radius: 7px;
+      padding: 7px 14px; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+    }
+    .manual-add-btn:hover { background: #15803d; }
+
+    /* Running Trades Box */
+    .running-panel { background: #1e293b; border: 1px solid #475569; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+    .running-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(350px, 1fr)); gap: 10px; }
+    .run-card {
+      background: #0f172a; border-radius: 9px; padding: 11px 12px; border: 1px solid #334155;
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    .run-card.green { border-left: 5px solid #22c55e; }
+    .run-card.yellow { border-left: 5px solid #eab308; background: rgba(234, 179, 8, 0.06); }
+    .run-card.red { border-left: 5px solid #ef4444; background: rgba(239, 68, 68, 0.12); border-color: #b91c1c; }
+    .run-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .run-coin { font-size: 1rem; font-weight: 700; color: #f8fafc; }
+    .run-legs { font-size: 0.81rem; color: #cbd5e1; display: flex; justify-content: space-between; gap: 8px; }
+    .run-meta-line { font-size: 0.78rem; color: #94a3b8; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .run-inputs { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; }
+    .coin-input {
+      width: 100%; box-sizing: border-box; background: #1e293b; color: #f8fafc;
+      border: 1px solid #475569; border-radius: 6px; padding: 5px 7px; font-size: 0.8rem;
+    }
+    .coin-input:focus { outline: none; border-color: #38bdf8; }
+    .save-pos-btn {
+      background: #0284c7; color: #fff; border: none; border-radius: 6px;
+      padding: 5px 10px; font-size: 0.76rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+      transition: background-color 0.15s ease;
+    }
+    .save-pos-btn:hover { background: #0369a1; }
+    .save-pos-btn.saved { background: #16a34a; color: #ffffff; }
+    .pnl-box {
+      background: #1e293b; border-radius: 7px; padding: 7px 9px;
+      display: flex; justify-content: space-between; gap: 8px; font-size: 0.82rem; flex-wrap: wrap;
+    }
+    .pnl-pos { color: #4ade80; font-weight: 700; }
+    .pnl-neg { color: #f87171; font-weight: 700; }
+    .pnl-zero { color: #fde047; font-weight: 700; }
+
+    .run-badge { padding: 3px 8px; border-radius: 6px; font-size: 0.74rem; font-weight: 700; }
+    .run-badge.green { background: #14532d; color: #86efac; }
+    .run-badge.yellow { background: #713f12; color: #fde047; }
+    .run-badge.red { background: #7f1d1d; color: #fca5a5; }
+    .stop-btn {
+      background: #334155; color: #e2e8f0; border: none; border-radius: 6px;
+      padding: 4px 8px; font-size: 0.74rem; font-weight: 600; cursor: pointer;
+    }
+    .stop-btn:hover { background: #dc2626; color: #fff; }
+
+    /* Closed Trades Box */
+    .closed-panel { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+    .closed-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px; }
+    .closed-card {
+      background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 9px 11px;
+      display: flex; flex-direction: column; gap: 5px; font-size: 0.8rem;
+    }
+    .closed-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .closed-pair { color: #94a3b8; font-size: 0.76rem; }
+    .closed-times { color: #64748b; font-size: 0.72rem; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+    .track-btn {
+      background: #0f172a; color: #94a3b8; border: 1px solid #475569; border-radius: 6px;
+      padding: 4px 8px; font-size: 0.74rem; font-weight: 600; cursor: pointer;
+    }
+    .track-btn:hover { border-color: #38bdf8; color: #38bdf8; }
+    .track-btn.is-running { background: #14532d; border-color: #22c55e; color: #86efac; }
+
+    .options-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: center; }
+    .option-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .option-label { font-size: 0.82rem; color: #94a3b8; font-weight: 600; }
+    .hint { font-size: 0.8rem; color: #94a3b8; }
+
+    .table-wrap { overflow-x: auto; background: #1e293b; border-radius: 10px; border: 1px solid #334155; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { padding: 9px 11px; border-bottom: 1px solid #334155; white-space: nowrap; }
+    th {
+      background: #0f172a; color: #cbd5e1; font-weight: 600; cursor: pointer;
+      user-select: none; position: sticky; top: 0; z-index: 2;
+    }
+    th:hover { background: #1e293b; color: #38bdf8; }
+    th.sorted { color: #38bdf8; background: #172554; }
+    th.num, td.num { text-align: right; }
+    th.left, td.left { text-align: left; }
+    td.sticky-col, th.sticky-col { position: sticky; left: 0; z-index: 3; background: #1e293b; }
+    th.sticky-col { background: #0f172a; z-index: 4; }
+    tr:hover td { background: #263349; }
+
+    /* Grün = negative Funding-Rate (Long kassiert), Rot = positive Funding-Rate (Short kassiert) */
+    .rate-neg { color: #4ade80; font-weight: 600; }
+    .rate-pos { color: #f87171; font-weight: 600; }
+    .rate-zero { color: #94a3b8; }
+    .rate-none { color: #475569; }
+    .best-long { background: rgba(74, 222, 128, 0.12); border-radius: 4px; padding: 2px 5px; }
+    .best-short { background: rgba(248, 113, 113, 0.14); border-radius: 4px; padding: 2px 5px; }
+
+    .spread-val { color: #38bdf8; font-weight: 700; }
+    .badge { padding: 3px 7px; border-radius: 6px; font-size: 0.74rem; font-weight: 700; }
+    .stabil { background: #14532d; color: #86efac; }
+    .aufbau { background: #1e3a8a; color: #93c5fd; }
+    .neu { background: #334155; color: #cbd5e1; }
+    .unruhig { background: #7f1d1d; color: #fca5a5; }
+    .stock-tag { background: #4c1d95; color: #ddd6fe; font-size: 0.68rem; padding: 2px 5px; border-radius: 4px; margin-left: 5px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1>Funding Rate Matrix (APR / Jahr)</h1>
+        <div class="meta" id="ts">Lade Daten...</div>
+      </div>
+      <button type="button" class="refresh" id="refreshBtn" onclick="triggerRefresh()">Jetzt neu scannen</button>
+    </div>
+
+    <div class="running-panel" id="runningPanel" style="display:none;">
+      <div class="panel-title">
+        <span><strong>Meine Running Trades</strong> (Grün = Im Plus • Gelb = Gleichstand / ≤ +5% • Rot = Im Minus / zahlt drauf)</span>
+        <span id="runningCount">0 aktiv</span>
+      </div>
+      <div class="running-grid" id="runningGrid"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">
+        <span><strong>Manuellen Running Trade hinzufügen</strong> (für Coins/Paare, die nicht in der Liste erscheinen)</span>
+      </div>
+      <div class="manual-form">
+        <input type="text" id="manualCoin" class="manual-input manual-coin" placeholder="Coin (z.B. SOL)" />
+        <select id="manualLongVenue" class="manual-select" title="Long Börse"></select>
+        <select id="manualShortVenue" class="manual-select" title="Short Börse"></select>
+        <input type="number" id="manualQty" class="manual-input manual-qty" min="0" step="any" value="50" placeholder="Stück / Seite" title="Stückzahl je Seite" />
+        <button type="button" class="manual-add-btn" onclick="addManualTrade()">+ Trade starten</button>
+      </div>
+      <div class="warn" id="manualWarn"></div>
+    </div>
+
+    <div class="closed-panel" id="closedPanel" style="display:none;">
+      <div class="panel-title">
+        <span><strong>Letzte Trades</strong> (Richtwert aus Laufzeit & letztem Funding • exakte Abrechnung in Excel)</span>
+        <span id="closedCount">0 gestoppt</span>
+      </div>
+      <div class="closed-list" id="closedList"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">
+        <span>Aktive Börsen (min. 2 aktiv • klicke unten auf einen Börsen-Spaltenkopf zum Sortieren ↑↓):</span>
+        <span id="countInfo">11 / 11 aktiv • Top 0</span>
+      </div>
+      <div class="chip-list" id="venuesList"></div>
+      <div class="warn" id="warnMsg">Mindestens 2 Börsen müssen eingeschaltet bleiben.</div>
+    </div>
+
+    <div class="panel">
+      <div class="options-row">
+        <div class="option-group">
+          <span class="option-label">Assets:</span>
+          <button type="button" class="chip active-alt" id="assetCryptoBtn" onclick="setAssets('crypto')">Nur Krypto</button>
+          <button type="button" class="chip" id="assetAllBtn" onclick="setAssets('all')">Krypto + Stocks</button>
+        </div>
+        <div class="hint">
+          Tipp: Klick auf <strong>▶ Tracken</strong> merkt dir dein Paar ganz oben mit Stückzahl, Gesamt-Invest & 8h/1d-Funding.
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead id="thead"></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
 <script>
     const ALL_VENUES = [
       "Bybit", "Binance", "Gate.io", "Hyperliquid", "Bitget",
