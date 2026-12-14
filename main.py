@@ -577,10 +577,10 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
     else:
         candidates.sort(key=lambda x: x["spread"], reverse=reverse)
 
-    top_100 = candidates[:100]
+    top_150 = candidates[:100]
 
     results = []
-    for item in top_100:
+    for item in top_150:
         coin = item["coin"]
         l_ven = item["long_venue"]
         s_ven = item["short_venue"]
