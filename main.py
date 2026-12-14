@@ -5,6 +5,7 @@ import threading
 import requests
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from typing import Optional
 from fastapi import FastAPI, Query, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
@@ -37,6 +38,16 @@ class RunningTradeIn(BaseModel):
     coin: str
     long_venue: str
     short_venue: str
+    long_coins: Optional[float] = 0.0
+    short_coins: Optional[float] = 0.0
+
+
+class RunningPositionUpdate(BaseModel):
+    coin: str
+    long_venue: str
+    short_venue: str
+    long_coins: float
+    short_coins: float
 
 
 def init_db():
@@ -63,6 +74,8 @@ def init_db():
             coin TEXT NOT NULL,
             long_venue TEXT NOT NULL,
             short_venue TEXT NOT NULL,
+            long_coins REAL DEFAULT 0.0,
+            short_coins REAL DEFAULT 0.0,
             created_at TEXT,
             UNIQUE(coin, long_venue, short_venue)
         )
@@ -73,6 +86,14 @@ def init_db():
         c.execute("ALTER TABLE snapshots ADD COLUMN venue_rates TEXT")
     if "asset_type" not in cols:
         c.execute("ALTER TABLE snapshots ADD COLUMN asset_type TEXT DEFAULT 'crypto'")
+
+    c.execute("PRAGMA table_info(running_trades)")
+    rt_cols = [row[1] for row in c.fetchall()]
+    if "long_coins" not in rt_cols:
+        c.execute("ALTER TABLE running_trades ADD COLUMN long_coins REAL DEFAULT 0.0")
+    if "short_coins" not in rt_cols:
+        c.execute("ALTER TABLE running_trades ADD COLUMN short_coins REAL DEFAULT 0.0")
+
     conn.commit()
     conn.close()
 
@@ -97,7 +118,8 @@ def fetch_bybit():
                 coin = clean_symbol(sym)
                 fr = float(item.get("fundingRate") or 0)
                 oi = float(item.get("openInterestValue") or 0)
-                data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi}
+                price = float(item.get("lastPrice") or item.get("markPrice") or 0)
+                data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi, "price": price}
     except Exception as e:
         print("Bybit Error:", e)
     return data
@@ -127,7 +149,8 @@ def fetch_binance():
                 fr = float(item.get("lastFundingRate") or 0)
                 hrs = max(int(intervals.get(sym, 8) or 8), 1)
                 apr = fr * (24 / hrs) * 365 * 100
-                data[coin] = {"apr": apr, "oi": 0}
+                price = float(item.get("markPrice") or 0)
+                data[coin] = {"apr": apr, "oi": 0, "price": price}
     except Exception as e:
         print("Binance Error:", e)
     return data
@@ -162,7 +185,7 @@ def fetch_gateio():
                     hrs = max(meta["interval"] / 3600.0, 1.0)
                     apr = fr * (24.0 / hrs) * 365 * 100
                     oi_usd = total_size * meta["quanto"] * mark_px
-                    data[coin] = {"apr": apr, "oi": oi_usd}
+                    data[coin] = {"apr": apr, "oi": oi_usd, "price": mark_px}
     except Exception as e:
         print("Gate.io Error:", e)
     return data
@@ -177,7 +200,7 @@ def fetch_hyperliquid():
             fr_1h = float(ctx.get("funding") or 0)
             oi_coins = float(ctx.get("openInterest") or 0)
             mark_px = float(ctx.get("markPx") or 0)
-            data[coin] = {"apr": fr_1h * 24 * 365 * 100, "oi": oi_coins * mark_px}
+            data[coin] = {"apr": fr_1h * 24 * 365 * 100, "oi": oi_coins * mark_px, "price": mark_px}
     except Exception as e:
         print("Hyperliquid Error:", e)
     return data
@@ -194,7 +217,7 @@ def fetch_bitget():
                 fr = float(item.get("fundingRate") or 0)
                 oi_coins = float(item.get("holdingAmount") or 0)
                 price = float(item.get("lastPr") or 0)
-                data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi_coins * price}
+                data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi_coins * price, "price": price}
     except Exception as e:
         print("Bitget Error:", e)
     return data
@@ -216,7 +239,7 @@ def fetch_whitebit():
                     interval_min = float(item.get("funding_interval_minutes") or 480)
                     hrs = max(interval_min / 60.0, 1.0)
                     apr = fr * (24.0 / hrs) * 365 * 100
-                    data[coin] = {"apr": apr, "oi": oi_coins * price}
+                    data[coin] = {"apr": apr, "oi": oi_coins * price, "price": price}
     except Exception as e:
         print("WhiteBIT Error:", e)
     return data
@@ -235,7 +258,7 @@ def fetch_xt():
                 oi_contracts = float(item.get("open_interest") or 0)
                 c_size = float(item.get("contractSize") or 1)
                 price = float(item.get("last_price") or item.get("index_price") or 0)
-                data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi_contracts * c_size * price}
+                data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi_contracts * c_size * price, "price": price}
     except Exception as e:
         print("XT Error:", e)
     return data
@@ -259,7 +282,8 @@ def fetch_aster():
                 fr = float(item.get("lastFundingRate") or 0)
                 hrs = intervals.get(sym, 8)
                 apr = fr * (24 / hrs) * 365 * 100
-                data[coin] = {"apr": apr, "oi": 0}
+                price = float(item.get("markPrice") or 0)
+                data[coin] = {"apr": apr, "oi": 0, "price": price}
     except Exception as e:
         print("Aster Error:", e)
     return data
@@ -274,7 +298,8 @@ def fetch_lighter():
             if item.get("exchange", "lighter").lower() == "lighter":
                 coin = clean_symbol(item.get("symbol", ""))
                 fr_8h = float(item.get("rate") or 0)
-                data[coin] = {"apr": fr_8h * 3 * 365 * 100, "oi": 0}
+                price = float(item.get("mark_price") or item.get("price") or 0)
+                data[coin] = {"apr": fr_8h * 3 * 365 * 100, "oi": 0, "price": price}
     except Exception as e:
         print("Lighter Error:", e)
     return data
@@ -290,7 +315,8 @@ def fetch_extended():
             coin = clean_symbol(m.get("assetName") or m.get("name", ""))
             fr_1h = float(stats.get("fundingRate") or 0)
             oi = float(stats.get("openInterest") or 0)
-            data[coin] = {"apr": fr_1h * 24 * 365 * 100, "oi": oi}
+            price = float(stats.get("markPrice") or stats.get("indexPrice") or 0)
+            data[coin] = {"apr": fr_1h * 24 * 365 * 100, "oi": oi, "price": price}
     except Exception as e:
         print("Extended Error:", e)
     return data
@@ -308,7 +334,8 @@ def fetch_variational():
                 ann_rate = float(last.get("annualized_rate") or 0)
                 oi_obj = item.get("open_interest") or {}
                 oi = float(oi_obj.get("long_open_interest") or 0) + float(oi_obj.get("short_open_interest") or 0)
-                data[coin] = {"apr": ann_rate * 100, "oi": oi}
+                price = float(item.get("mark_price") or item.get("index_price") or 0)
+                data[coin] = {"apr": ann_rate * 100, "oi": oi, "price": price}
     except Exception as e:
         print("Variational Error:", e)
     return data
@@ -399,7 +426,8 @@ def update_all_data():
             if coin in v_data:
                 venue_map[v_name] = {
                     "apr": v_data[coin]["apr"],
-                    "oi": float(v_data[coin].get("oi") or 0.0)
+                    "oi": float(v_data[coin].get("oi") or 0.0),
+                    "price": float(v_data[coin].get("price") or 0.0)
                 }
 
         if len(venue_map) >= 2:
@@ -650,7 +678,7 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
 def evaluate_running_trades():
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
-    c.execute("SELECT id, coin, long_venue, short_venue, created_at FROM running_trades ORDER BY id DESC")
+    c.execute("SELECT id, coin, long_venue, short_venue, long_coins, short_coins, created_at FROM running_trades ORDER BY id DESC")
     trades = c.fetchall()
 
     if not trades:
@@ -666,10 +694,13 @@ def evaluate_running_trades():
             latest_by_coin[r[0]] = r
 
     evaluated = []
-    for t_id, coin, long_v, short_v, created_at in trades:
+    for t_id, coin, long_v, short_v, long_coins, short_coins, created_at in trades:
+        l_qty = float(long_coins or 0.0)
+        s_qty = float(short_coins or 0.0)
         snap = latest_by_coin.get(coin)
         long_apr = None
         short_apr = None
+        coin_price = 0.0
 
         if snap:
             _, v_json, l_leg, l_apr_leg, s_leg, s_apr_leg = snap
@@ -678,8 +709,17 @@ def evaluate_running_trades():
                     v_map = json.loads(v_json)
                     if long_v in v_map:
                         long_apr = float(v_map[long_v]["apr"])
+                        if float(v_map[long_v].get("price") or 0) > 0:
+                            coin_price = float(v_map[long_v]["price"])
                     if short_v in v_map:
                         short_apr = float(v_map[short_v]["apr"])
+                        if coin_price <= 0 and float(v_map[short_v].get("price") or 0) > 0:
+                            coin_price = float(v_map[short_v]["price"])
+                    if coin_price <= 0:
+                        for info in v_map.values():
+                            if float(info.get("price") or 0) > 0:
+                                coin_price = float(info["price"])
+                                break
                 except Exception:
                     pass
             if long_apr is None and l_leg == long_v:
@@ -687,44 +727,76 @@ def evaluate_running_trades():
             if short_apr is None and s_leg == short_v:
                 short_apr = float(s_apr_leg)
 
+        long_usd = l_qty * coin_price
+        short_usd = s_qty * coin_price
+        total_coins = l_qty + s_qty
+        total_usd = long_usd + short_usd
+
         if long_apr is None or short_apr is None:
             evaluated.append({
                 "id": t_id,
                 "coin": coin,
                 "long_venue": long_v,
                 "short_venue": short_v,
+                "long_coins": round(l_qty, 4),
+                "short_coins": round(s_qty, 4),
+                "total_coins": round(total_coins, 4),
+                "coin_price": round(coin_price, 6),
+                "long_usd": round(long_usd, 2),
+                "short_usd": round(short_usd, 2),
+                "total_usd": round(total_usd, 2),
                 "long_apr": long_apr,
                 "short_apr": short_apr,
                 "net_apr": None,
+                "pnl_8h_usd": None,
+                "pnl_24h_usd": None,
+                "long_24h_usd": None,
+                "short_24h_usd": None,
                 "health": "yellow",
                 "health_label": "KEINE LIVE-DATEN",
                 "created_at": created_at
             })
             continue
 
-        # Bei Long: negative APR = du kassierst (-long_apr), positive APR = du zahlst
-        # Bei Short: positive APR = du kassierst (+short_apr), negative APR = du zahlst
-        # Netto-APR = short_apr - long_apr
-        net_apr = round(short_apr - long_apr, 2)
+        long_24h_usd = long_usd * ((-long_apr / 100.0) / 365.0)
+        short_24h_usd = short_usd * ((short_apr / 100.0) / 365.0)
+        pnl_24h_usd = long_24h_usd + short_24h_usd
+        pnl_8h_usd = pnl_24h_usd / 3.0
+
+        if total_usd > 0:
+            net_apr = round((pnl_24h_usd * 365.0 / total_usd) * 100.0, 2)
+        else:
+            net_apr = round(short_apr - long_apr, 2)
 
         if net_apr < 0:
             health = "red"
             health_label = f"IM MINUS ({net_apr:.1f}% APR)"
         elif net_apr <= 5.0:
             health = "yellow"
-            health_label = f"GLEICHSTAND / KNAPP (+{net_apr:.1f}% APR)"
+            health_label = f"GLEICHSTAND / KNAPP ({net_apr:+.1f}% APR)"
         else:
             health = "green"
-            health_label = f"IM PLUS (+{net_apr:.1f}% APR)"
+            health_label = f"IM PLUS ({net_apr:+.1f}% APR)"
 
         evaluated.append({
             "id": t_id,
             "coin": coin,
             "long_venue": long_v,
             "short_venue": short_v,
+            "long_coins": round(l_qty, 4),
+            "short_coins": round(s_qty, 4),
+            "total_coins": round(total_coins, 4),
+            "coin_price": round(coin_price, 6),
+            "long_usd": round(long_usd, 2),
+            "short_usd": round(short_usd, 2),
+            "total_usd": round(total_usd, 2),
             "long_apr": round(long_apr, 2),
             "short_apr": round(short_apr, 2),
             "net_apr": net_apr,
+            "pnl_8h_usd": round(pnl_8h_usd, 2),
+            "pnl_24h_usd": round(pnl_24h_usd, 2),
+            "long_24h_usd": round(long_24h_usd, 2),
+            "short_24h_usd": round(short_24h_usd, 2),
             "health": health,
             "health_label": health_label,
             "created_at": created_at
@@ -786,6 +858,8 @@ def add_running(trade: RunningTradeIn):
     coin = trade.coin.strip().upper()
     long_v = trade.long_venue.strip()
     short_v = trade.short_venue.strip()
+    l_coins = max(float(trade.long_coins or 0.0), 0.0)
+    s_coins = max(float(trade.short_coins or 0.0), 0.0)
     if not coin or not long_v or not short_v or long_v == short_v:
         return {"ok": False, "error": "Ungueltiges Paar"}
 
@@ -793,9 +867,32 @@ def add_running(trade: RunningTradeIn):
     c = conn.cursor()
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     c.execute('''
-        INSERT OR IGNORE INTO running_trades (coin, long_venue, short_venue, created_at)
-        VALUES (?, ?, ?, ?)
-    ''', (coin, long_v, short_v, now_str))
+        INSERT INTO running_trades (coin, long_venue, short_venue, long_coins, short_coins, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(coin, long_venue, short_venue) DO UPDATE SET
+            long_coins = COALESCE(excluded.long_coins, running_trades.long_coins),
+            short_coins = COALESCE(excluded.short_coins, running_trades.short_coins)
+    ''', (coin, long_v, short_v, l_coins, s_coins, now_str))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "running": evaluate_running_trades()}
+
+
+@app.put("/api/running/position")
+def update_running_position(pos: RunningPositionUpdate):
+    coin = pos.coin.strip().upper()
+    long_v = pos.long_venue.strip()
+    short_v = pos.short_venue.strip()
+    l_coins = max(float(pos.long_coins or 0.0), 0.0)
+    s_coins = max(float(pos.short_coins or 0.0), 0.0)
+
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute('''
+        UPDATE running_trades
+        SET long_coins = ?, short_coins = ?
+        WHERE coin = ? AND long_venue = ? AND short_venue = ?
+    ''', (l_coins, s_coins, coin, long_v, short_v))
     conn.commit()
     conn.close()
     return {"ok": True, "running": evaluate_running_trades()}
