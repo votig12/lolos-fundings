@@ -27,17 +27,37 @@
 
     /* Running Trades Box */
     .running-panel { background: #1e293b; border: 1px solid #475569; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
-    .running-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 10px; }
+    .running-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(350px, 1fr)); gap: 10px; }
     .run-card {
       background: #0f172a; border-radius: 9px; padding: 11px 12px; border: 1px solid #334155;
-      display: flex; flex-direction: column; gap: 6px;
+      display: flex; flex-direction: column; gap: 7px;
     }
     .run-card.green { border-left: 5px solid #22c55e; }
     .run-card.yellow { border-left: 5px solid #eab308; background: rgba(234, 179, 8, 0.06); }
     .run-card.red { border-left: 5px solid #ef4444; background: rgba(239, 68, 68, 0.12); border-color: #b91c1c; }
-    .run-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .run-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .run-coin { font-size: 1rem; font-weight: 700; color: #f8fafc; }
-    .run-legs { font-size: 0.82rem; color: #cbd5e1; display: flex; justify-content: space-between; gap: 8px; }
+    .run-legs { font-size: 0.81rem; color: #cbd5e1; display: flex; justify-content: space-between; gap: 8px; }
+    .run-meta-line { font-size: 0.78rem; color: #94a3b8; display: flex; justify-content: space-between; gap: 8px; }
+    .run-inputs { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; align-items: center; }
+    .coin-input {
+      width: 100%; box-sizing: border-box; background: #1e293b; color: #f8fafc;
+      border: 1px solid #475569; border-radius: 6px; padding: 5px 7px; font-size: 0.8rem;
+    }
+    .coin-input:focus { outline: none; border-color: #38bdf8; }
+    .save-pos-btn {
+      background: #0284c7; color: #fff; border: none; border-radius: 6px;
+      padding: 5px 9px; font-size: 0.76rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .save-pos-btn:hover { background: #0369a1; }
+    .pnl-box {
+      background: #1e293b; border-radius: 7px; padding: 7px 9px;
+      display: flex; justify-content: space-between; gap: 8px; font-size: 0.82rem;
+    }
+    .pnl-pos { color: #4ade80; font-weight: 700; }
+    .pnl-neg { color: #f87171; font-weight: 700; }
+    .pnl-zero { color: #fde047; font-weight: 700; }
+
     .run-badge { padding: 3px 8px; border-radius: 6px; font-size: 0.74rem; font-weight: 700; }
     .run-badge.green { background: #14532d; color: #86efac; }
     .run-badge.yellow { background: #713f12; color: #fde047; }
@@ -127,7 +147,7 @@
           <button type="button" class="chip" id="assetAllBtn" onclick="setAssets('all')">Krypto + Stocks</button>
         </div>
         <div class="hint">
-          Tipp: Klick auf <strong>▶ Tracken</strong> merkt dir dein Paar ganz oben mit Live-Ampel.
+          Tipp: Klick auf <strong>▶ Tracken</strong> merkt dir dein Paar ganz oben mit Coin-Anzahl, Wert & 8h/1d-Funding.
         </div>
       </div>
     </div>
@@ -147,7 +167,7 @@
     ];
     const STORAGE_KEY = "lolos_selected_venues_v7";
     const PREFS_KEY = "lolos_matrix_prefs_v1";
-    const RUNNING_BACKUP_KEY = "lolos_running_trades_v1";
+    const RUNNING_BACKUP_KEY = "lolos_running_trades_coins_v1";
 
     let runningList = [];
 
@@ -182,7 +202,9 @@
         const minimal = list.map(x => ({
           coin: x.coin,
           long_venue: x.long_venue,
-          short_venue: x.short_venue
+          short_venue: x.short_venue,
+          long_coins: Number(x.long_coins || 0),
+          short_coins: Number(x.short_coins || 0)
         }));
         localStorage.setItem(RUNNING_BACKUP_KEY, JSON.stringify(minimal));
       } catch (e) {}
@@ -223,6 +245,25 @@
       return `${sign}${val.toFixed(1)}%`;
     }
 
+    function fmtSignedUsd(val) {
+      if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+      const num = Number(val);
+      const sign = num > 0 ? "+" : (num < 0 ? "-" : "");
+      return `${sign}$${Math.abs(num).toFixed(2)}`;
+    }
+
+    function fmtMoney(val) {
+      if (val === null || val === undefined || Number.isNaN(Number(val))) return "$0.00";
+      return "$" + Number(val).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function pnlClass(val) {
+      if (val === null || val === undefined) return "";
+      if (val > 0.005) return "pnl-pos";
+      if (val < -0.005) return "pnl-neg";
+      return "pnl-zero";
+    }
+
     function renderRunningPanel() {
       const panel = document.getElementById("runningPanel");
       const grid = document.getElementById("runningGrid");
@@ -236,9 +277,16 @@
       panel.style.display = "block";
       countEl.textContent = `${runningList.length} aktiv`;
 
-      grid.innerHTML = runningList.map(t => {
-        const longEarn = t.long_apr !== null ? -t.long_apr : null;
-        const shortEarn = t.short_apr !== null ? t.short_apr : null;
+      grid.innerHTML = runningList.map((t, idx) => {
+        const longEarn24h = t.long_24h_usd;
+        const shortEarn24h = t.short_24h_usd;
+        const net8h = t.pnl_8h_usd;
+        const net24h = t.pnl_24h_usd;
+        const lCoinsVal = Number(t.long_coins || 0);
+        const sCoinsVal = Number(t.short_coins || 0);
+        const totalCoinsVal = Number(t.total_coins || (lCoinsVal + sCoinsVal));
+        const totalUsdVal = Number(t.total_usd || 0);
+        const priceVal = Number(t.coin_price || 0);
 
         return `
           <div class="run-card ${t.health}">
@@ -250,14 +298,52 @@
               <button type="button" class="stop-btn" onclick="removeRunning('${t.coin}', '${t.long_venue}', '${t.short_venue}')">✕ Stop</button>
             </div>
             <div class="run-legs">
-              <span><strong>LONG</strong> ${t.long_venue}: Rate ${fmtSignedApr(t.long_apr)} (du: ${fmtSignedApr(longEarn)})</span>
+              <span><strong>LONG</strong> ${t.long_venue}: ${fmtSignedApr(t.long_apr)} (1d: <span class="${pnlClass(longEarn24h)}">${fmtSignedUsd(longEarn24h)}</span>)</span>
             </div>
             <div class="run-legs">
-              <span><strong>SHORT</strong> ${t.short_venue}: Rate ${fmtSignedApr(t.short_apr)} (du: ${fmtSignedApr(shortEarn)})</span>
+              <span><strong>SHORT</strong> ${t.short_venue}: ${fmtSignedApr(t.short_apr)} (1d: <span class="${pnlClass(shortEarn24h)}">${fmtSignedUsd(shortEarn24h)}</span>)</span>
+            </div>
+            <div class="run-meta-line">
+              <span>Gesamt: <strong>${totalCoinsVal} ${t.coin}</strong> (${fmtMoney(totalUsdVal)})</span>
+              <span>Kurs: ${priceVal > 0 ? fmtMoney(priceVal) : "—"}</span>
+            </div>
+            <div class="run-inputs">
+              <input id="longCoins_${idx}" type="number" min="0" step="any" class="coin-input" placeholder="Long Coins (z.B. 50)" value="${lCoinsVal > 0 ? lCoinsVal : ''}" title="Anzahl Coins Long" />
+              <input id="shortCoins_${idx}" type="number" min="0" step="any" class="coin-input" placeholder="Short Coins (z.B. 50)" value="${sCoinsVal > 0 ? sCoinsVal : ''}" title="Anzahl Coins Short" />
+              <button type="button" class="save-pos-btn" onclick="savePosition(${idx}, '${t.coin}', '${t.long_venue}', '${t.short_venue}')">Speichern</button>
+            </div>
+            <div class="pnl-box">
+              <span><strong>8h:</strong> <span class="${pnlClass(net8h)}">${fmtSignedUsd(net8h)}</span></span>
+              <span><strong>1 Tag (24h):</strong> <span class="${pnlClass(net24h)}">${fmtSignedUsd(net24h)}</span></span>
             </div>
           </div>
         `;
       }).join("");
+    }
+
+    async function savePosition(idx, coin, longVenue, shortVenue) {
+      const lInput = document.getElementById(`longCoins_${idx}`);
+      const sInput = document.getElementById(`shortCoins_${idx}`);
+      const longCoins = Math.max(parseFloat(lInput?.value || "0") || 0, 0);
+      const shortCoins = Math.max(parseFloat(sInput?.value || "0") || 0, 0);
+
+      const res = await fetch("/api/running/position", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          coin,
+          long_venue: longVenue,
+          short_venue: shortVenue,
+          long_coins: longCoins,
+          short_coins: shortCoins
+        })
+      });
+      const data = await res.json();
+      if (data.running) {
+        runningList = data.running;
+        saveRunningBackup(runningList);
+        renderRunningPanel();
+      }
     }
 
     async function toggleRunning(coin, longVenue, shortVenue) {
@@ -267,7 +353,13 @@
         const res = await fetch("/api/running", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ coin, long_venue: longVenue, short_venue: shortVenue })
+          body: JSON.stringify({
+            coin,
+            long_venue: longVenue,
+            short_venue: shortVenue,
+            long_coins: 50,
+            short_coins: 50
+          })
         });
         const data = await res.json();
         runningList = data.running || [];
