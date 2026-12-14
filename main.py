@@ -1,6 +1,7 @@
 import os
 import json
 import sqlite3
+import threading
 import requests
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -12,6 +13,8 @@ app = FastAPI()
 DB_PATH = "funding_history.db"
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 MIN_MCAP_USD = 80_000_000
+MAX_PAIRS_PER_COIN = 2
+MIN_PAIR_OI_USD = 2_000_000
 ALL_VENUES = [
     "Bybit", "Binance", "Gate.io", "Hyperliquid", "Bitget",
     "WhiteBIT", "XT.com", "Aster", "Lighter", "Extended", "Variational"
@@ -409,7 +412,7 @@ def update_all_data():
     print("11-Boersen-Scan abgeschlossen.")
 
 
-def eval_pair_for_venues(row, active_set):
+def build_top_pairs_for_row(row, active_set, max_pairs=MAX_PAIRS_PER_COIN):
     _, ts, coin, oi_legacy, spread_legacy, l_ven_legacy, l_apr_legacy, s_ven_legacy, s_apr_legacy, venue_rates_json = row[:10]
     asset_type = row[10] if len(row) > 10 and row[10] else ("stock" if coin in STOCK_TICKERS else "crypto")
 
@@ -418,29 +421,93 @@ def eval_pair_for_venues(row, active_set):
             v_map = json.loads(venue_rates_json)
             filtered = {k: v for k, v in v_map.items() if k in active_set}
             if len(filtered) < 2:
-                return None
-            short_v = max(filtered, key=lambda k: filtered[k]["apr"])
-            long_v = min(filtered, key=lambda k: filtered[k]["apr"])
-            spread = filtered[short_v]["apr"] - filtered[long_v]["apr"]
-            pair_oi = float(filtered[long_v].get("oi", 0)) + float(filtered[short_v].get("oi", 0))
-            if pair_oi <= 2_000_000:
-                return None
+                return []
+
             rates_only = {k: round(float(v["apr"]), 2) for k, v in filtered.items()}
-            return {
-                "coin": coin,
-                "asset_type": asset_type,
-                "oi": pair_oi,
-                "spread": spread,
-                "long_venue": long_v,
-                "long_apr": filtered[long_v]["apr"],
-                "short_venue": short_v,
-                "short_apr": filtered[short_v]["apr"],
-                "rates": rates_only
-            }
+            venue_names = list(filtered.keys())
+            pair_candidates = []
+
+            # Alle ungeordneten Börsen-Paare prüfen und Richtung nach APR (niedrig = Long, hoch = Short) festlegen
+            for i in range(len(venue_names)):
+                for j in range(i + 1, len(venue_names)):
+                    v1, v2 = venue_names[i], venue_names[j]
+                    apr1 = float(filtered[v1]["apr"])
+                    apr2 = float(filtered[v2]["apr"])
+                    oi1 = float(filtered[v1].get("oi", 0))
+                    oi2 = float(filtered[v2].get("oi", 0))
+                    pair_oi = oi1 + oi2
+                    if pair_oi <= MIN_PAIR_OI_USD:
+                        continue
+
+                    if apr1 <= apr2:
+                        long_v, long_apr = v1, apr1
+                        short_v, short_apr = v2, apr2
+                    else:
+                        long_v, long_apr = v2, apr2
+                        short_v, short_apr = v1, apr1
+
+                    spread = short_apr - long_apr
+                    pair_candidates.append({
+                        "coin": coin,
+                        "asset_type": asset_type,
+                        "oi": pair_oi,
+                        "spread": spread,
+                        "long_venue": long_v,
+                        "long_apr": long_apr,
+                        "short_venue": short_v,
+                        "short_apr": short_apr,
+                        "rates": rates_only
+                    })
+
+            pair_candidates.sort(key=lambda x: x["spread"], reverse=True)
+            return pair_candidates[:max_pairs]
         except Exception:
             pass
 
-    if l_ven_legacy in active_set and s_ven_legacy in active_set and oi_legacy > 2_000_000:
+    if l_ven_legacy in active_set and s_ven_legacy in active_set and oi_legacy > MIN_PAIR_OI_USD:
+        return [{
+            "coin": coin,
+            "asset_type": asset_type,
+            "oi": oi_legacy,
+            "spread": spread_legacy,
+            "long_venue": l_ven_legacy,
+            "long_apr": l_apr_legacy,
+            "short_venue": s_ven_legacy,
+            "short_apr": s_apr_legacy,
+            "rates": {l_ven_legacy: round(float(l_apr_legacy), 2), s_ven_legacy: round(float(s_apr_legacy), 2)}
+        }]
+    return []
+
+
+def extract_specific_pair(row, active_set, target_long, target_short):
+    _, ts, coin, oi_legacy, spread_legacy, l_ven_legacy, l_apr_legacy, s_ven_legacy, s_apr_legacy, venue_rates_json = row[:10]
+    asset_type = row[10] if len(row) > 10 and row[10] else ("stock" if coin in STOCK_TICKERS else "crypto")
+
+    if venue_rates_json:
+        try:
+            v_map = json.loads(venue_rates_json)
+            if target_long in v_map and target_short in v_map and target_long in active_set and target_short in active_set:
+                long_apr = float(v_map[target_long]["apr"])
+                short_apr = float(v_map[target_short]["apr"])
+                pair_oi = float(v_map[target_long].get("oi", 0)) + float(v_map[target_short].get("oi", 0))
+                if pair_oi <= MIN_PAIR_OI_USD:
+                    return None
+                rates_only = {k: round(float(v["apr"]), 2) for k, v in v_map.items() if k in active_set}
+                return {
+                    "coin": coin,
+                    "asset_type": asset_type,
+                    "oi": pair_oi,
+                    "spread": short_apr - long_apr,
+                    "long_venue": target_long,
+                    "long_apr": long_apr,
+                    "short_venue": target_short,
+                    "short_apr": short_apr,
+                    "rates": rates_only
+                }
+        except Exception:
+            pass
+
+    if l_ven_legacy == target_long and s_ven_legacy == target_short and oi_legacy > MIN_PAIR_OI_USD:
         return {
             "coin": coin,
             "asset_type": asset_type,
@@ -454,6 +521,7 @@ def eval_pair_for_venues(row, active_set):
         }
     return None
 
+
 def venue_apr_range(hist_list, venue_name):
     vals = [
         float(h["rates"][venue_name])
@@ -463,6 +531,7 @@ def venue_apr_range(hist_list, venue_name):
     if len(vals) < 2:
         return None
     return max(vals) - min(vals)
+
 
 def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asset_filter="crypto"):
     active_set = set(selected_venues)
@@ -487,19 +556,19 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
         coin = r[2]
         if coin in seen_coins:
             continue
-        evaluated = eval_pair_for_venues(r, active_set)
-        if not evaluated:
+        top_pairs = build_top_pairs_for_row(r, active_set, max_pairs=MAX_PAIRS_PER_COIN)
+        if not top_pairs:
             continue
-        if asset_filter == "crypto" and evaluated["asset_type"] != "crypto":
+        if asset_filter == "crypto" and top_pairs[0]["asset_type"] != "crypto":
             continue
         seen_coins.add(coin)
-        candidates.append(evaluated)
+        candidates.extend(top_pairs)
 
     reverse = (sort_dir != "asc")
     if sort_by == "oi":
         candidates.sort(key=lambda x: x["oi"], reverse=reverse)
     elif sort_by == "coin":
-        candidates.sort(key=lambda x: x["coin"], reverse=reverse)
+        candidates.sort(key=lambda x: (x["coin"], -x["spread"]), reverse=reverse)
     elif sort_by in ALL_VENUES:
         with_val = [x for x in candidates if sort_by in x["rates"]]
         without_val = [x for x in candidates if sort_by not in x["rates"]]
@@ -517,12 +586,12 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
         s_ven = item["short_venue"]
         spread = item["spread"]
 
-        c.execute("SELECT * FROM snapshots WHERE coin = ? ORDER BY id DESC LIMIT 12", (coin,))
+        c.execute("SELECT * FROM snapshots WHERE coin = ? ORDER BY id DESC LIMIT 60", (coin,))
         raw_hist = c.fetchall()
 
         valid_hist = []
         for h_row in raw_hist:
-            ev = eval_pair_for_venues(h_row, active_set)
+            ev = extract_specific_pair(h_row, active_set, l_ven, s_ven)
             if ev:
                 valid_hist.append(ev)
             if len(valid_hist) == 12:
@@ -575,10 +644,10 @@ def ping_head():
 @app.on_event("startup")
 def startup_event():
     init_db()
-    update_all_data()
     scheduler = BackgroundScheduler()
     scheduler.add_job(update_all_data, 'interval', hours=1)
     scheduler.start()
+    threading.Thread(target=update_all_data, daemon=True).start()
 
 
 @app.get("/", response_class=HTMLResponse)
