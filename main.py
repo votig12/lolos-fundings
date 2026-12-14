@@ -1058,6 +1058,15 @@ def delete_running(
     archive_and_remove_running_trade(coin, long_venue, short_venue)
     return {"running": evaluate_running_trades(), "closed_trades": get_closed_trades()}
 
+@app.delete("/api/closed-trades/{trade_id}")
+def delete_closed_trade(trade_id: int):
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute("DELETE FROM closed_trades WHERE id = ?", (trade_id,))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "closed_trades": get_closed_trades()}
+
 
 @app.post("/api/refresh")
 def manual_refresh():
