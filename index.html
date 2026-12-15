@@ -42,7 +42,7 @@
     }
     .manual-add-btn:hover { background: #15803d; }
 
-    /* Running Trades Box (Kompakt & Quadratisch) */
+    /* Running Trades Box (4 pro Reihe, nicht quadratisch) */
     .running-panel { background: #1e293b; border: 1px solid #475569; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
     .running-summary {
       display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
@@ -52,57 +52,62 @@
     .running-summary .sep { color: #475569; }
     .running-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-      gap: 9px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 1180px) {
+      .running-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      .running-grid { grid-template-columns: 1fr; }
     }
     .run-card {
-      background: #0f172a; border-radius: 10px; padding: 9px; border: 1px solid #334155;
-      display: flex; flex-direction: column; justify-content: space-between; gap: 4px;
-      aspect-ratio: 1 / 1; box-sizing: border-box; overflow: hidden;
+      background: #0f172a; border-radius: 10px; padding: 11px; border: 1px solid #334155;
+      display: flex; flex-direction: column; gap: 6px; box-sizing: border-box;
     }
-    .run-card.green { border-left: 4px solid #22c55e; }
-    .run-card.yellow { border-left: 4px solid #eab308; background: rgba(234, 179, 8, 0.06); }
-    .run-card.red { border-left: 4px solid #ef4444; background: rgba(239, 68, 68, 0.12); border-color: #b91c1c; }
-    .run-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
-    .run-coin { font-size: 0.92rem; font-weight: 700; color: #f8fafc; }
+    .run-card.green { border-left: 5px solid #22c55e; }
+    .run-card.yellow { border-left: 5px solid #eab308; background: rgba(234, 179, 8, 0.06); }
+    .run-card.red { border-left: 5px solid #ef4444; background: rgba(239, 68, 68, 0.12); border-color: #b91c1c; }
+    .run-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .run-coin { font-size: 0.98rem; font-weight: 700; color: #f8fafc; }
     .run-legs {
-      font-size: 0.72rem; color: #cbd5e1;
-      display: flex; justify-content: space-between; gap: 4px;
+      font-size: 0.77rem; color: #cbd5e1;
+      display: flex; justify-content: space-between; gap: 6px;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .run-meta-line {
-      font-size: 0.7rem; color: #94a3b8;
-      display: flex; justify-content: space-between; gap: 4px;
+      font-size: 0.75rem; color: #94a3b8;
+      display: flex; justify-content: space-between; gap: 6px;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
-    .run-inputs { display: grid; grid-template-columns: 1fr auto; gap: 4px; align-items: center; }
+    .run-inputs { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; }
     .coin-input {
       width: 100%; box-sizing: border-box; background: #1e293b; color: #f8fafc;
-      border: 1px solid #475569; border-radius: 5px; padding: 4px 6px; font-size: 0.73rem;
+      border: 1px solid #475569; border-radius: 6px; padding: 5px 7px; font-size: 0.78rem;
     }
     .coin-input:focus { outline: none; border-color: #38bdf8; }
     .save-pos-btn {
-      background: #0284c7; color: #fff; border: none; border-radius: 5px;
-      padding: 4px 7px; font-size: 0.7rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+      background: #0284c7; color: #fff; border: none; border-radius: 6px;
+      padding: 5px 9px; font-size: 0.74rem; font-weight: 600; cursor: pointer; white-space: nowrap;
       transition: background-color 0.15s ease;
     }
     .save-pos-btn:hover { background: #0369a1; }
     .save-pos-btn.saved { background: #16a34a; color: #ffffff; }
     .pnl-box {
-      background: #1e293b; border-radius: 6px; padding: 5px 7px;
-      display: flex; justify-content: space-between; gap: 4px; font-size: 0.73rem;
+      background: #1e293b; border-radius: 6px; padding: 6px 8px;
+      display: flex; justify-content: space-between; gap: 6px; font-size: 0.78rem;
     }
     .pnl-pos { color: #4ade80; font-weight: 700; }
     .pnl-neg { color: #f87171; font-weight: 700; }
     .pnl-zero { color: #fde047; font-weight: 700; }
 
-    .run-badge { padding: 2px 5px; border-radius: 5px; font-size: 0.65rem; font-weight: 700; }
+    .run-badge { padding: 2px 6px; border-radius: 5px; font-size: 0.69rem; font-weight: 700; }
     .run-badge.green { background: #14532d; color: #86efac; }
     .run-badge.yellow { background: #713f12; color: #fde047; }
     .run-badge.red { background: #7f1d1d; color: #fca5a5; }
     .stop-btn {
       background: #334155; color: #e2e8f0; border: none; border-radius: 5px;
-      padding: 2px 6px; font-size: 0.68rem; font-weight: 600; cursor: pointer; flex-shrink: 0;
+      padding: 3px 7px; font-size: 0.72rem; font-weight: 600; cursor: pointer; flex-shrink: 0;
     }
     .stop-btn:hover { background: #dc2626; color: #fff; }
 
@@ -495,33 +500,33 @@
             <div class="run-top">
               <div>
                 <span class="run-coin">${t.coin}</span>
-                <span class="run-badge ${t.health}" style="margin-left:4px;">${t.health_label}</span>
+                <span class="run-badge ${t.health}" style="margin-left:5px;">${t.health_label}</span>
               </div>
-              <button type="button" class="stop-btn" onclick="removeRunning('${t.coin}', '${t.long_venue}', '${t.short_venue}')">✕</button>
+              <button type="button" class="stop-btn" onclick="removeRunning('${t.coin}', '${t.long_venue}', '${t.short_venue}')">✕ Stop</button>
             </div>
             <div class="run-legs">
-              <span><strong>L:</strong> ${t.long_venue} ${fmtSignedApr(t.long_apr)}</span>
+              <span><strong>LONG</strong> ${t.long_venue}: ${fmtSignedApr(t.long_apr)}</span>
               <span class="${pnlClass(m.longEarn24h)}">${fmtSignedUsd(m.longEarn24h)}</span>
             </div>
             <div class="run-legs">
-              <span><strong>S:</strong> ${t.short_venue} ${fmtSignedApr(t.short_apr)}</span>
+              <span><strong>SHORT</strong> ${t.short_venue}: ${fmtSignedApr(t.short_apr)}</span>
               <span class="${pnlClass(m.shortEarn24h)}">${fmtSignedUsd(m.shortEarn24h)}</span>
             </div>
             <div class="run-meta-line">
-              <span>Invest: <strong>${fmtMoney(m.totalUsd)}</strong></span>
+              <span>Invest: <strong>${fmtMoney(m.totalUsd)}</strong> (${m.totalCoins} ${t.coin})</span>
               <span>APY: <strong>${fmtSignedApr(m.combinedApr)}</strong></span>
             </div>
             <div class="run-meta-line">
-              <span>${m.qtyPerLeg}/Seite</span>
-              <span>${m.price > 0 ? fmtMoney(m.price) : "—"}</span>
+              <span>Pro Seite: <strong>${m.qtyPerLeg}</strong></span>
+              <span>Kurs: ${m.price > 0 ? fmtMoney(m.price) : "—"}</span>
             </div>
             <div class="run-inputs">
-              <input id="coins_${idx}" type="number" min="0" step="any" class="coin-input" placeholder="Stück/Seite" value="${m.qtyPerLeg > 0 ? m.qtyPerLeg : ''}" title="Stückzahl (gilt für Long & Short gleich)" />
-              <button type="button" id="saveBtn_${idx}" class="save-pos-btn ${isSaved ? 'saved' : ''}" onclick="savePosition(${idx}, '${t.coin}', '${t.long_venue}', '${t.short_venue}')">${isSaved ? 'OK ✓' : 'Save'}</button>
+              <input id="coins_${idx}" type="number" min="0" step="any" class="coin-input" placeholder="Stückzahl je Seite" value="${m.qtyPerLeg > 0 ? m.qtyPerLeg : ''}" title="Stückzahl (gilt für Long & Short gleich)" />
+              <button type="button" id="saveBtn_${idx}" class="save-pos-btn ${isSaved ? 'saved' : ''}" onclick="savePosition(${idx}, '${t.coin}', '${t.long_venue}', '${t.short_venue}')">${isSaved ? 'Gespeichert ✓' : 'Speichern'}</button>
             </div>
             <div class="pnl-box">
-              <span>8h: <span class="${pnlClass(m.net8h)}">${fmtSignedUsd(m.net8h)}</span></span>
-              <span>1d: <span class="${pnlClass(m.net24h)}">${fmtSignedUsd(m.net24h)}</span></span>
+              <span><strong>8h:</strong> <span class="${pnlClass(m.net8h)}">${fmtSignedUsd(m.net8h)}</span></span>
+              <span><strong>1d:</strong> <span class="${pnlClass(m.net24h)}">${fmtSignedUsd(m.net24h)}</span></span>
             </div>
           </div>
         `;
@@ -626,7 +631,7 @@
         const btn = document.getElementById(`saveBtn_${idx}`);
         if (btn) {
           btn.classList.remove("saved");
-          btn.textContent = "Save";
+          btn.textContent = "Speichern";
         }
       }, 1500);
     }
