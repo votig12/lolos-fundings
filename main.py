@@ -473,7 +473,7 @@ def update_all_data():
     conn.commit()
     conn.close()
     print("11-Boersen-Scan abgeschlossen.")
-    def calc_price_diff_pct(long_px: float, short_px: float) -> Optional[float]:
+def calc_price_diff_pct(long_px: float, short_px: float) -> Optional[float]:
     if long_px > 0 and short_px > 0:
         return round(((short_px - long_px) / long_px) * 100.0, 2)
     return None
