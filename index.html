@@ -134,7 +134,6 @@
     .option-label { font-size: 0.82rem; color: #94a3b8; font-weight: 600; }
     .hint { font-size: 0.8rem; color: #94a3b8; }
 
-    /* Eigener Scroll-Bereich nur für die Coin-Zeilen, Börsen-Kopf bleibt oben fixiert */
     .table-wrap {
       max-height: 68vh;
       overflow: auto;
@@ -167,6 +166,17 @@
     .best-short { background: rgba(248, 113, 113, 0.14); border-radius: 4px; padding: 2px 5px; }
 
     .spread-val { color: #38bdf8; font-weight: 700; }
+    .dir-tag { font-size: 0.69rem; font-weight: 600; margin-top: 2px; }
+    .dir-long { color: #4ade80; }
+    .dir-short { color: #f87171; }
+    .dir-both { color: #38bdf8; }
+
+    .pdiff-pos { color: #4ade80; font-weight: 700; }
+    .pdiff-neg { color: #f87171; font-weight: 700; }
+    .pdiff-zero { color: #94a3b8; font-weight: 600; }
+    .pdiff-none { color: #475569; }
+    .pdiff-sub { font-size: 0.68rem; color: #94a3b8; margin-top: 2px; }
+
     .badge { padding: 3px 7px; border-radius: 6px; font-size: 0.74rem; font-weight: 700; }
     .stabil { background: #14532d; color: #86efac; }
     .aufbau { background: #1e3a8a; color: #93c5fd; }
@@ -240,7 +250,7 @@
           <button type="button" class="chip" id="assetAllBtn" onclick="setAssets('all')">Krypto + Stocks</button>
         </div>
         <div class="hint">
-          Tipp: Klick auf <strong>▶ Tracken</strong> merkt dir dein Paar ganz oben mit Stückzahl, Gesamt-Invest & 8h/1d-Funding.
+          <strong>Preis-Diff:</strong> <span class="pdiff-pos">+%</span> = Long billiger als Short (Vorteil) • <span class="pdiff-neg">-%</span> = Long teurer als Short (Nachteil).
         </div>
       </div>
     </div>
@@ -406,6 +416,15 @@
     function fmtMoney(val) {
       if (val === null || val === undefined || Number.isNaN(Number(val))) return "$0.00";
       return "$" + Number(val).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function fmtPriceCompact(val) {
+      const num = Number(val);
+      if (!num || num <= 0 || Number.isNaN(num)) return "";
+      if (num >= 100) return num.toFixed(2);
+      if (num >= 1) return num.toFixed(3);
+      if (num >= 0.01) return num.toFixed(4);
+      return num.toFixed(6);
     }
 
     function pnlClass(val) {
@@ -758,6 +777,55 @@
       return "$" + Math.round(val).toLocaleString("de-CH");
     }
 
+    function getSpreadDirectionTag(rates, activeCols) {
+      const entries = activeCols
+        .map(v => ({ venue: v, val: rates[v] }))
+        .filter(x => x.val !== undefined && x.val !== null && !Number.isNaN(Number(x.val)))
+        .map(x => ({ venue: x.venue, val: Number(x.val) }));
+
+      if (entries.length < 2) return "";
+
+      const minEntry = entries.reduce((a, b) => (a.val < b.val ? a : b));
+      const maxEntry = entries.reduce((a, b) => (a.val > b.val ? a : b));
+
+      const longAdvantage = Math.max(0, -minEntry.val);
+      const shortAdvantage = Math.max(0, maxEntry.val);
+
+      if (longAdvantage > 0.05 && shortAdvantage > 0.05) {
+        return `<div class="dir-tag dir-both">L+S Vorteil</div>`;
+      }
+      if (longAdvantage >= shortAdvantage && longAdvantage > 0.05) {
+        return `<div class="dir-tag dir-long">Long günstiger</div>`;
+      }
+      if (shortAdvantage > 0.05) {
+        return `<div class="dir-tag dir-short">Short höher</div>`;
+      }
+      return "";
+    }
+
+    function renderPriceDiffCell(r) {
+      const lPx = Number(r.long_price || 0);
+      const sPx = Number(r.short_price || 0);
+      let diffPct = (r.price_diff_pct !== null && r.price_diff_pct !== undefined && !Number.isNaN(Number(r.price_diff_pct)))
+        ? Number(r.price_diff_pct)
+        : ((lPx > 0 && sPx > 0) ? ((sPx - lPx) / lPx) * 100.0 : null);
+
+      if (diffPct === null || Number.isNaN(diffPct)) {
+        return `<td class="num pdiff-none">—</td>`;
+      }
+
+      let cls = "pdiff-zero";
+      if (diffPct > 0.02) cls = "pdiff-pos";
+      else if (diffPct < -0.02) cls = "pdiff-neg";
+
+      const sign = diffPct > 0 ? "+" : "";
+      const sub = (lPx > 0 && sPx > 0)
+        ? `<div class="pdiff-sub">L ${fmtPriceCompact(lPx)} / S ${fmtPriceCompact(sPx)}</div>`
+        : "";
+
+      return `<td class="num"><span class="${cls}">${sign}${diffPct.toFixed(2)}%</span>${sub}</td>`;
+    }
+
     function formatRateCell(val, isBestLong, isBestShort) {
       if (val === undefined || val === null) {
         return `<td class="num rate-none">—</td>`;
@@ -786,6 +854,7 @@
         <th class="left sticky-col ${prefs.sort === 'coin' ? 'sorted' : ''}" onclick="sortByColumn('coin')">Coin${arrowFor('coin')}</th>
         <th class="left">Trade</th>
         <th class="num ${prefs.sort === 'spread' ? 'sorted' : ''}" onclick="sortByColumn('spread')">Max Spread${arrowFor('spread')}</th>
+        <th class="num">Preis-Diff</th>
         <th class="num ${prefs.sort === 'oi' ? 'sorted' : ''}" onclick="sortByColumn('oi')">Paar OI${arrowFor('oi')}</th>
         <th class="left">Status</th>`;
 
@@ -817,7 +886,7 @@
         document.getElementById("countInfo").textContent = `${activeCols.length} / ${ALL_VENUES.length} aktiv • Top ${rows.length}`;
 
         if (!rows.length) {
-          tbody.innerHTML = `<tr><td colspan="${6 + activeCols.length}">Keine Paare mit > $2M Paar-OI für die gewählten Filter gefunden.</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="${7 + activeCols.length}">Keine Paare mit > $2M Paar-OI für die gewählten Filter gefunden.</td></tr>`;
           return;
         }
 
@@ -826,12 +895,14 @@
           const running = isTradeRunning(r.coin, r.long_venue, r.short_venue);
           const btnClass = running ? "track-btn is-running" : "track-btn";
           const btnText = running ? "● RUNNING" : "▶ Tracken";
+          const dirTag = getSpreadDirectionTag(rates, activeCols);
 
           let rowHtml = `<tr>
             <td class="left">${i + 1}</td>
             <td class="left sticky-col"><strong>${r.coin}</strong>${r.asset_type === "stock" ? '<span class="stock-tag">STOCK</span>' : ''}</td>
             <td class="left"><button type="button" class="${btnClass}" onclick="toggleRunning('${r.coin}', '${r.long_venue}', '${r.short_venue}')">${btnText}</button></td>
-            <td class="num spread-val">${r.spread.toFixed(1)}%</td>
+            <td class="num spread-val">${r.spread.toFixed(1)}%${dirTag}</td>
+            ${renderPriceDiffCell(r)}
             <td class="num">${fmtUsd(r.oi)}</td>
             <td class="left"><span class="badge ${badgeClass(r.status)}">${r.status}</span></td>`;
 
@@ -842,7 +913,7 @@
           return rowHtml;
         }).join("");
       } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="${6 + activeCols.length}" style="color:#fbbf24;">Fehler beim Laden der Daten: ${err.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${7 + activeCols.length}" style="color:#fbbf24;">Fehler beim Laden der Daten: ${err.message}</td></tr>`;
       }
     }
 
