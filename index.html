@@ -134,20 +134,29 @@
     .option-label { font-size: 0.82rem; color: #94a3b8; font-weight: 600; }
     .hint { font-size: 0.8rem; color: #94a3b8; }
 
-    .table-wrap { overflow-x: auto; background: #1e293b; border-radius: 10px; border: 1px solid #334155; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    /* Eigener Scroll-Bereich nur für die Coin-Zeilen, Börsen-Kopf bleibt oben fixiert */
+    .table-wrap {
+      max-height: 68vh;
+      overflow: auto;
+      background: #1e293b;
+      border-radius: 10px;
+      border: 1px solid #334155;
+    }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.86rem; }
     th, td { padding: 9px 11px; border-bottom: 1px solid #334155; white-space: nowrap; }
     th {
       background: #0f172a; color: #cbd5e1; font-weight: 600; cursor: pointer;
-      user-select: none; position: sticky; top: 0; z-index: 2;
+      user-select: none; position: sticky; top: 0; z-index: 3;
     }
     th:hover { background: #1e293b; color: #38bdf8; }
     th.sorted { color: #38bdf8; background: #172554; }
     th.num, td.num { text-align: right; }
     th.left, td.left { text-align: left; }
-    td.sticky-col, th.sticky-col { position: sticky; left: 0; z-index: 3; background: #1e293b; }
-    th.sticky-col { background: #0f172a; z-index: 4; }
+    td.sticky-col { position: sticky; left: 0; z-index: 2; background: #1e293b; }
+    th.sticky-col { position: sticky; left: 0; top: 0; background: #0f172a; z-index: 4; }
+    th.sticky-col.sorted { background: #172554; }
     tr:hover td { background: #263349; }
+    tr:hover td.sticky-col { background: #263349; }
 
     /* Grün = negative Funding-Rate (Long kassiert), Rot = positive Funding-Rate (Short kassiert) */
     .rate-neg { color: #4ade80; font-weight: 600; }
