@@ -199,9 +199,13 @@
           <span class="sep">|</span>
           <span>Invest: <strong id="totalInvestAll">$0.00</strong></span>
           <span class="sep">|</span>
-          <span>Gesamt 8h: <span id="total8hAll">$0.00</span></span>
+          <span>Ø APY: <span id="avgApyAll">—</span></span>
           <span class="sep">|</span>
-          <span>Gesamt 1d: <span id="total24hAll">$0.00</span></span>
+          <span>1y: <span id="total1yAll">—</span></span>
+          <span class="sep">|</span>
+          <span>8h: <span id="total8hAll">$0.00</span></span>
+          <span class="sep">|</span>
+          <span>1d: <span id="total24hAll">$0.00</span></span>
         </div>
       </div>
       <div class="running-grid" id="runningGrid"></div>
@@ -446,16 +450,16 @@
 
       let combinedApr = null;
       if (lApr !== null && sApr !== null) {
-        combinedApr = (lApr + sApr) / 2;
+        combinedApr = (-lApr + sApr) / 2;
       } else if (lApr !== null) {
-        combinedApr = lApr / 2;
+        combinedApr = -lApr / 2;
       } else if (sApr !== null) {
         combinedApr = sApr / 2;
       }
 
       const longEarn24h = (t.long_24h_usd !== null && t.long_24h_usd !== undefined)
         ? Number(t.long_24h_usd)
-        : (lApr !== null && legUsd > 0 ? (legUsd * (lApr / 100)) / 365 : null);
+        : (lApr !== null && legUsd > 0 ? (legUsd * (-lApr / 100)) / 365 : null);
 
       const shortEarn24h = (t.short_24h_usd !== null && t.short_24h_usd !== undefined)
         ? Number(t.short_24h_usd)
@@ -489,6 +493,8 @@
       const grid = document.getElementById("runningGrid");
       const countEl = document.getElementById("runningCount");
       const investAllEl = document.getElementById("totalInvestAll");
+      const avgApyEl = document.getElementById("avgApyAll");
+      const total1yEl = document.getElementById("total1yAll");
       const total8hEl = document.getElementById("total8hAll");
       const total24hEl = document.getElementById("total24hAll");
 
@@ -504,6 +510,8 @@
       let sum8h = 0;
       let sum24h = 0;
       let hasAnyPnl = false;
+      let simpleApySum = 0;
+      let simpleApyCount = 0;
 
       grid.innerHTML = runningList.map((t, idx) => {
         const m = computeTradeMetrics(t);
@@ -517,6 +525,10 @@
         if (m.net24h !== null && !Number.isNaN(m.net24h)) {
           sum24h += m.net24h;
           hasAnyPnl = true;
+        }
+        if (m.combinedApr !== null && !Number.isNaN(m.combinedApr)) {
+          simpleApySum += m.combinedApr;
+          simpleApyCount += 1;
         }
 
         return `
@@ -556,9 +568,25 @@
         `;
       }).join("");
 
+      const sum1y = hasAnyPnl ? sum24h * 365 : null;
+      let avgApy = null;
+      if (hasAnyPnl && sumInvest > 0) {
+        avgApy = (sum1y / sumInvest) * 100;
+      } else if (simpleApyCount > 0) {
+        avgApy = simpleApySum / simpleApyCount;
+      }
+
       investAllEl.textContent = fmtMoney(sumInvest);
+
+      avgApyEl.className = avgApy !== null ? pnlClass(avgApy) : "";
+      avgApyEl.textContent = avgApy !== null ? fmtSignedApr(avgApy) : "—";
+
+      total1yEl.className = sum1y !== null ? pnlClass(sum1y) : "";
+      total1yEl.textContent = sum1y !== null ? fmtSignedUsd(sum1y) : "—";
+
       total8hEl.className = hasAnyPnl ? pnlClass(sum8h) : "";
       total8hEl.textContent = hasAnyPnl ? fmtSignedUsd(sum8h) : "—";
+
       total24hEl.className = hasAnyPnl ? pnlClass(sum24h) : "";
       total24hEl.textContent = hasAnyPnl ? fmtSignedUsd(sum24h) : "—";
     }
