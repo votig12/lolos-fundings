@@ -473,6 +473,10 @@ def update_all_data():
     conn.commit()
     conn.close()
     print("11-Boersen-Scan abgeschlossen.")
+    def calc_price_diff_pct(long_px: float, short_px: float) -> Optional[float]:
+    if long_px > 0 and short_px > 0:
+        return round(((short_px - long_px) / long_px) * 100.0, 2)
+    return None
 
 
 def build_top_pairs_for_row(row, active_set, max_pairs=MAX_PAIRS_PER_COIN):
@@ -508,7 +512,10 @@ def build_top_pairs_for_row(row, active_set, max_pairs=MAX_PAIRS_PER_COIN):
                         long_v, long_apr = v2, apr2
                         short_v, short_apr = v1, apr1
 
+                    long_px = float(filtered[long_v].get("price") or 0.0)
+                    short_px = float(filtered[short_v].get("price") or 0.0)
                     spread = short_apr - long_apr
+
                     pair_candidates.append({
                         "coin": coin,
                         "asset_type": asset_type,
@@ -518,6 +525,9 @@ def build_top_pairs_for_row(row, active_set, max_pairs=MAX_PAIRS_PER_COIN):
                         "long_apr": long_apr,
                         "short_venue": short_v,
                         "short_apr": short_apr,
+                        "long_price": long_px,
+                        "short_price": short_px,
+                        "price_diff_pct": calc_price_diff_pct(long_px, short_px),
                         "rates": rates_only
                     })
 
@@ -536,6 +546,9 @@ def build_top_pairs_for_row(row, active_set, max_pairs=MAX_PAIRS_PER_COIN):
             "long_apr": l_apr_legacy,
             "short_venue": s_ven_legacy,
             "short_apr": s_apr_legacy,
+            "long_price": 0.0,
+            "short_price": 0.0,
+            "price_diff_pct": None,
             "rates": {l_ven_legacy: round(float(l_apr_legacy), 2), s_ven_legacy: round(float(s_apr_legacy), 2)}
         }]
     return []
@@ -551,6 +564,8 @@ def extract_specific_pair(row, active_set, target_long, target_short):
             if target_long in v_map and target_short in v_map and target_long in active_set and target_short in active_set:
                 long_apr = float(v_map[target_long]["apr"])
                 short_apr = float(v_map[target_short]["apr"])
+                long_px = float(v_map[target_long].get("price") or 0.0)
+                short_px = float(v_map[target_short].get("price") or 0.0)
                 pair_oi = float(v_map[target_long].get("oi", 0)) + float(v_map[target_short].get("oi", 0))
                 if pair_oi <= MIN_PAIR_OI_USD:
                     return None
@@ -564,6 +579,9 @@ def extract_specific_pair(row, active_set, target_long, target_short):
                     "long_apr": long_apr,
                     "short_venue": target_short,
                     "short_apr": short_apr,
+                    "long_price": long_px,
+                    "short_price": short_px,
+                    "price_diff_pct": calc_price_diff_pct(long_px, short_px),
                     "rates": rates_only
                 }
         except Exception:
@@ -579,6 +597,9 @@ def extract_specific_pair(row, active_set, target_long, target_short):
             "long_apr": l_apr_legacy,
             "short_venue": s_ven_legacy,
             "short_apr": s_apr_legacy,
+            "long_price": 0.0,
+            "short_price": 0.0,
+            "price_diff_pct": None,
             "rates": {l_ven_legacy: round(float(l_apr_legacy), 2), s_ven_legacy: round(float(s_apr_legacy), 2)}
         }
     return None
@@ -846,8 +867,10 @@ def parse_utc_timestamp(ts_str: Optional[str]) -> Optional[datetime]:
         except ValueError:
             continue
     try:
-        dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00").strip())
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
     except Exception:
         return None
 
@@ -886,177 +909,158 @@ def get_closed_trades(limit: int = 30):
     ]
 
 
-def archive_and_remove_running_trade(coin: str, long_venue: str, short_venue: str):
-    evaluated = evaluate_running_trades()
-    target = next(
-        (t for t in evaluated if t["coin"] == coin and t["long_venue"] == long_venue and t["short_venue"] == short_venue),
-        None
-    )
-
-    now_dt = datetime.now(timezone.utc)
-    stopped_str = now_dt.strftime("%Y-%m-%d %H:%M:%S UTC")
-
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute('''
-        SELECT id, long_coins, short_coins, created_at
-        FROM running_trades
-        WHERE coin = ? AND long_venue = ? AND short_venue = ?
-    ''', (coin, long_venue, short_venue))
-    db_row = c.fetchone()
-
-    if db_row:
-        _, db_l_coins, db_s_coins, db_created_at = db_row
-        started_str = (target.get("created_at") if target else None) or db_created_at or stopped_str
-        start_dt = parse_utc_timestamp(started_str) or now_dt
-        elapsed_seconds = max((now_dt - start_dt).total_seconds(), 0.0)
-        elapsed_days = elapsed_seconds / 86400.0
-        duration_str = format_duration(elapsed_seconds)
-
-        qty_per_leg = float(target["long_coins"]) if target else max(float(db_l_coins or 0.0), float(db_s_coins or 0.0))
-        total_coins = float(target["total_coins"]) if target else (qty_per_leg * 2.0)
-        total_usd = float(target["total_usd"]) if target else 0.0
-        last_net_apr = target.get("net_apr") if target else None
-        last_24h_usd = target.get("pnl_24h_usd") if target else None
-
-        if last_24h_usd is not None:
-            est_earned_usd = round(float(last_24h_usd) * elapsed_days, 2)
-        elif last_net_apr is not None and total_usd > 0:
-            est_earned_usd = round(total_usd * (float(last_net_apr) / 100.0) * (elapsed_days / 365.0), 2)
-        else:
-            est_earned_usd = None
-
-        c.execute('''
-            INSERT INTO closed_trades (
-                coin, long_venue, short_venue, coins_per_leg, total_coins, total_usd,
-                started_at, stopped_at, duration_str, last_net_apr, last_24h_usd, est_earned_usd, created_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (
-            coin,
-            long_venue,
-            short_venue,
-            round(qty_per_leg, 4),
-            round(total_coins, 4),
-            round(total_usd, 2),
-            started_str,
-            stopped_str,
-            duration_str,
-            last_net_apr,
-            round(float(last_24h_usd), 2) if last_24h_usd is not None else None,
-            est_earned_usd,
-            stopped_str
-        ))
-
-        c.execute('''
-            DELETE FROM running_trades
-            WHERE coin = ? AND long_venue = ? AND short_venue = ?
-        ''', (coin, long_venue, short_venue))
-        conn.commit()
-
-    conn.close()
-
-
-@app.get("/ping")
-def ping():
-    return {"ok": True}
-
-
-@app.head("/ping")
-def ping_head():
-    return Response(status_code=200)
-
-
-@app.on_event("startup")
-def startup_event():
-    init_db()
-    scheduler = BackgroundScheduler()
-    scheduler.add_job(update_all_data, 'interval', hours=1)
-    scheduler.start()
-    threading.Thread(target=update_all_data, daemon=True).start()
-
-
 @app.get("/", response_class=HTMLResponse)
-def read_root():
+def read_index():
     with open("index.html", "r", encoding="utf-8") as f:
         return f.read()
 
 
 @app.get("/api/data")
-def api_data(
+def get_data(
     venues: str = Query(default=",".join(ALL_VENUES)),
     sort: str = Query(default="spread"),
     dir: str = Query(default="desc"),
     assets: str = Query(default="crypto")
 ):
     selected = [v.strip() for v in venues.split(",") if v.strip() in ALL_VENUES]
-    if len(selected) < 2:
-        return {
-            "timestamp": "Bitte mindestens 2 Boersen auswaehlen",
-            "data": [],
-            "running": [],
-            "closed_trades": get_closed_trades(),
-            "error": "MIN_2_VENUES"
-        }
-    sort_dir = "asc" if dir == "asc" else "desc"
-    asset_filter = "all" if assets == "all" else "crypto"
-    rows, ts = get_latest_analyzed(selected, sort_by=sort, sort_dir=sort_dir, asset_filter=asset_filter)
+    data, ts = get_latest_analyzed(selected, sort_by=sort, sort_dir=dir, asset_filter=assets)
     running = evaluate_running_trades()
-    closed = get_closed_trades()
-    return {"timestamp": ts, "data": rows, "running": running, "closed_trades": closed}
+    closed = get_closed_trades(30)
+    return {"timestamp": ts, "data": data, "running": running, "closed_trades": closed}
+
+
+@app.post("/api/refresh")
+def refresh_data():
+    update_all_data()
+    return {"status": "ok"}
 
 
 @app.get("/api/running")
-def get_running():
-    return {"running": evaluate_running_trades(), "closed_trades": get_closed_trades()}
+def list_running():
+    return {"running": evaluate_running_trades(), "closed_trades": get_closed_trades(30)}
 
 
 @app.post("/api/running")
-def add_running(item: RunningTradeIn):
-    qty = max(float(item.long_coins if item.long_coins is not None else (item.short_coins or 0.0)), 0.0)
-    if qty <= 0:
-        qty = 50.0
+def add_running(trade: RunningTradeIn):
+    coin = trade.coin.strip().upper()
+    l_qty = max(float(trade.long_coins or 0.0), 0.0)
+    s_qty = max(float(trade.short_coins or 0.0), 0.0)
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
-    c.execute('''
-        INSERT INTO running_trades (coin, long_venue, short_venue, long_coins, short_coins, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(coin, long_venue, short_venue) DO UPDATE SET
-            long_coins = excluded.long_coins,
-            short_coins = excluded.short_coins
-    ''', (item.coin, item.long_venue, item.short_venue, qty, qty, now_str))
+    c.execute(
+        "SELECT id, long_coins, short_coins FROM running_trades WHERE coin = ? AND long_venue = ? AND short_venue = ?",
+        (coin, trade.long_venue, trade.short_venue)
+    )
+    existing = c.fetchone()
+    if existing:
+        new_l = l_qty if l_qty > 0 else float(existing[1] or 0.0)
+        new_s = s_qty if s_qty > 0 else float(existing[2] or 0.0)
+        c.execute(
+            "UPDATE running_trades SET long_coins = ?, short_coins = ? WHERE id = ?",
+            (new_l, new_s, existing[0])
+        )
+    else:
+        c.execute('''
+            INSERT INTO running_trades (coin, long_venue, short_venue, long_coins, short_coins, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+        ''', (coin, trade.long_venue, trade.short_venue, l_qty, s_qty, now_str))
     conn.commit()
     conn.close()
-
-    return {"running": evaluate_running_trades()}
+    return {"status": "ok", "running": evaluate_running_trades()}
 
 
 @app.put("/api/running/position")
 def update_running_position(pos: RunningPositionUpdate):
-    qty = max(float(pos.long_coins if pos.long_coins is not None else pos.short_coins), 0.0)
+    coin = pos.coin.strip().upper()
+    l_qty = max(float(pos.long_coins or 0.0), 0.0)
+    s_qty = max(float(pos.short_coins or 0.0), 0.0)
+
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute('''
         UPDATE running_trades
         SET long_coins = ?, short_coins = ?
         WHERE coin = ? AND long_venue = ? AND short_venue = ?
-    ''', (qty, qty, pos.coin, pos.long_venue, pos.short_venue))
+    ''', (l_qty, s_qty, coin, pos.long_venue, pos.short_venue))
     conn.commit()
     conn.close()
-
-    return {"running": evaluate_running_trades()}
+    return {"status": "ok", "running": evaluate_running_trades()}
 
 
 @app.delete("/api/running")
-def delete_running(
-    coin: str = Query(...),
-    long_venue: str = Query(...),
-    short_venue: str = Query(...)
-):
-    archive_and_remove_running_trade(coin, long_venue, short_venue)
-    return {"running": evaluate_running_trades(), "closed_trades": get_closed_trades()}
+def delete_running(coin: str, long_venue: str, short_venue: str):
+    target_coin = coin.strip().upper()
+    now_dt = datetime.now(timezone.utc)
+    now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+    live_trades = evaluate_running_trades()
+    matched = next(
+        (t for t in live_trades if t["coin"] == target_coin and t["long_venue"] == long_venue and t["short_venue"] == short_venue),
+        None
+    )
+
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute(
+        "SELECT long_coins, short_coins, created_at FROM running_trades WHERE coin = ? AND long_venue = ? AND short_venue = ?",
+        (target_coin, long_venue, short_venue)
+    )
+    rt_row = c.fetchone()
+
+    c.execute(
+        "DELETE FROM running_trades WHERE coin = ? AND long_venue = ? AND short_venue = ?",
+        (target_coin, long_venue, short_venue)
+    )
+
+    if rt_row:
+        l_qty = float(rt_row[0] or 0.0)
+        s_qty = float(rt_row[1] or 0.0)
+        coins_per_leg = max(l_qty, s_qty, 0.0)
+        total_coins = l_qty + s_qty
+        started_str = rt_row[2] or now_str
+        started_dt = parse_utc_timestamp(started_str)
+        elapsed_sec = max((now_dt - started_dt).total_seconds(), 0.0) if started_dt else 0.0
+        duration_str = format_duration(elapsed_sec)
+
+        total_usd = float(matched.get("total_usd") or 0.0) if matched else 0.0
+        last_net_apr = matched.get("net_apr") if matched else None
+        last_24h_usd = matched.get("pnl_24h_usd") if matched else None
+
+        est_earned_usd = None
+        if last_24h_usd is not None:
+            est_earned_usd = round(float(last_24h_usd) * (elapsed_sec / 86400.0), 2)
+
+        c.execute('''
+            INSERT INTO closed_trades (
+                coin, long_venue, short_venue, coins_per_leg, total_coins, total_usd,
+                started_at, stopped_at, duration_str, last_net_apr, last_24h_usd, est_earned_usd, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (
+            target_coin,
+            long_venue,
+            short_venue,
+            round(coins_per_leg, 4),
+            round(total_coins, 4),
+            round(total_usd, 2),
+            started_str,
+            now_str,
+            duration_str,
+            last_net_apr,
+            last_24h_usd,
+            est_earned_usd,
+            now_str
+        ))
+
+    conn.commit()
+    conn.close()
+    return {
+        "status": "ok",
+        "running": evaluate_running_trades(),
+        "closed_trades": get_closed_trades(30)
+    }
+
 
 @app.delete("/api/closed-trades/{trade_id}")
 def delete_closed_trade(trade_id: int):
@@ -1065,10 +1069,17 @@ def delete_closed_trade(trade_id: int):
     c.execute("DELETE FROM closed_trades WHERE id = ?", (trade_id,))
     conn.commit()
     conn.close()
-    return {"ok": True, "closed_trades": get_closed_trades()}
+    return {"status": "ok", "closed_trades": get_closed_trades(30)}
 
 
-@app.post("/api/refresh")
-def manual_refresh():
-    update_all_data()
-    return {"ok": True, "running": evaluate_running_trades(), "closed_trades": get_closed_trades()}
+@app.get("/ping")
+def ping():
+    return Response(content="pong", media_type="text/plain")
+
+
+init_db()
+threading.Thread(target=update_all_data, daemon=True).start()
+
+scheduler = BackgroundScheduler(timezone="UTC")
+scheduler.add_job(update_all_data, "interval", hours=1)
+scheduler.start()
