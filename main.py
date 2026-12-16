@@ -631,7 +631,7 @@ def get_market_caps_by_symbol():
     api_key = os.getenv("CMC_API_KEY", "").strip()
     mapping = {}
 
-    try:
+        try:
         if api_key:
             url = "https://pro-api.coinmarketcap.com/v1/cryptocurrency/listings/latest?start=1&limit=250&convert=USD"
             headers = {
