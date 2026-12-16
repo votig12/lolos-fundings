@@ -647,13 +647,15 @@ def get_market_caps_by_symbol():
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=10) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
-    items = payload.get("data") if isinstance(payload, dict) else payload
+
+        items = payload.get("data") if isinstance(payload, dict) else payload
         for it in items or []:
             if not isinstance(it, dict):
                 continue
             sym = str(it.get("symbol") or "").upper().strip()
             raw_quote = it.get("quote")
             quote_usd = {}
+
             if isinstance(raw_quote, dict):
                 q_val = raw_quote.get("USD")
                 if not isinstance(q_val, dict):
@@ -681,11 +683,8 @@ def get_market_caps_by_symbol():
             print(f"[MCAP OK] geladen: {len(mapping)} Symbole")
         else:
             print("[MCAP EMPTY] mapping ist leer")
-        else:
-            print("[MCAP EMPTY] mapping ist leer")
     except Exception as e:
         _MCAP_CACHE["ts"] = now
-        print("[MCAP ERR]", repr(e))
         print("[MCAP ERR]", repr(e))
 
     return _MCAP_CACHE["by_symbol"]
