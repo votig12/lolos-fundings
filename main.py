@@ -681,6 +681,8 @@ def get_market_caps_by_symbol():
         else:
             print("[MCAP EMPTY] mapping ist leer")
     except Exception as e:
+        _MCAP_CACHE["ts"] = now
+        print("[MCAP ERR]", repr(e))
         print("[MCAP ERR]", repr(e))
 
     return _MCAP_CACHE["by_symbol"]
