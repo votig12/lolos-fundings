@@ -666,7 +666,6 @@ def get_market_caps_by_symbol():
 
     return _MCAP_CACHE["by_symbol"]
 
-    return _MCAP_CACHE["by_symbol"]
 def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asset_filter="crypto"):
     active_set = set(selected_venues)
     if len(active_set) < 2:
@@ -758,7 +757,23 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
             status = "UNRUHIG (+/- Wechsel)"
         else:
             status = f"UNRUHIG (APR-Spanne {max_swing:.0f}%)"
-
+def _resolve_mcap(mcap_map, coin):
+    if not mcap_map or not coin:
+        return None
+    s = str(coin).upper().strip()
+    if s in mcap_map:
+        return mcap_map[s]
+    for suffix in ("USDT", "USDC", "USD", "-PERP", "_PERP"):
+        if s.endswith(suffix) and len(s) > len(suffix):
+            base = s[: -len(suffix)]
+            if base in mcap_map:
+                return mcap_map[base]
+    for prefix in ("1000000", "100000", "10000", "1000", "1M", "K"):
+        if s.startswith(prefix) and len(s) > len(prefix):
+            base = s[len(prefix) :]
+            if base in mcap_map:
+                return mcap_map[base]
+    return None
         item["status"] = status
         item["market_cap"] = mcap_map.get(coin.upper())
         results.append(item)
