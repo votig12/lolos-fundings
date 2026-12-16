@@ -947,7 +947,8 @@ def add_running(trade: RunningTradeIn):
     s_qty = max(float(trade.short_coins or 0.0), 0.0)
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0)
+conn.execute("PRAGMA busy_timeout = 30000;")
     c = conn.cursor()
     c.execute(
         "SELECT id, long_coins, short_coins FROM running_trades WHERE coin = ? AND long_venue = ? AND short_venue = ?",
