@@ -628,23 +628,43 @@ def get_market_caps_by_symbol():
     if _MCAP_CACHE["by_symbol"] and (now - _MCAP_CACHE["ts"]) < _MCAP_TTL_SEC:
         return _MCAP_CACHE["by_symbol"]
 
+    api_key = os.getenv("CMC_API_KEY", "").strip()
+    mapping = {}
+
     try:
-        url = "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&per_page=250&page=1"
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        if api_key:
+            url = "https://pro-api.coinmarketcap.com/v1/cryptocurrency/listings/latest?start=1&limit=250&convert=USD"
+            headers = {
+                "Accept": "application/json",
+                "X-CMC_PRO_API_KEY": api_key,
+                "User-Agent": "Mozilla/5.0",
+            }
+        else:
+            url = "https://pro-api.coinmarketcap.com/public-api/v3/cryptocurrency/listings/latest?start=1&limit=250&convert=USD"
+            headers = {
+                "Accept": "application/json",
+                "User-Agent": "Mozilla/5.0",
+            }
+
+        req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=10) as resp:
-            items = json.loads(resp.read().decode("utf-8"))
-        mapping = {}
-        for it in items:
+            payload = json.loads(resp.read().decode("utf-8"))
+
+        for it in payload.get("data") or []:
             sym = str(it.get("symbol") or "").upper().strip()
-            mcap = it.get("market_cap")
+            quote_usd = (it.get("quote") or {}).get("USD") or {}
+            mcap = quote_usd.get("market_cap")
             if sym and mcap:
                 if sym not in mapping or float(mcap) > float(mapping[sym]):
                     mapping[sym] = float(mcap)
+
         if mapping:
             _MCAP_CACHE["by_symbol"] = mapping
             _MCAP_CACHE["ts"] = now
     except Exception:
         pass
+
+    return _MCAP_CACHE["by_symbol"]
 
     return _MCAP_CACHE["by_symbol"]
 def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asset_filter="crypto"):
