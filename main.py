@@ -635,6 +635,7 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
 
     candidates = []
     seen_coins = set()
+    mcap_map = get_market_caps_by_symbol()
     for r in latest_rows:
         coin = r[2]
         if coin in seen_coins:
@@ -708,6 +709,7 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
             status = f"UNRUHIG (APR-Spanne {max_swing:.0f}%)"
 
         item["status"] = status
+        item["market_cap"] = mcap_map.get(coin.upper())
         results.append(item)
 
     conn.close()
