@@ -651,36 +651,39 @@ def get_market_caps_by_symbol():
             payload = json.loads(resp.read().decode("utf-8"))
             
     items = payload.get("data") if isinstance(payload, dict) else payload
-    for it in items or []:
-        if not isinstance(it, dict):
-            continue
-        sym = str(it.get("symbol") or "").upper().strip()
-        raw_quote = it.get("quote")
-        quote_usd = {}
-        if isinstance(raw_quote, dict):
-            q_val = raw_quote.get("USD")
-            if not isinstance(q_val, dict):
-                q_val = next((v for v in raw_quote.values() if isinstance(v, dict)), {})
-            if isinstance(q_val, dict):
-                quote_usd = q_val
-        elif isinstance(raw_quote, list):
-            for entry in raw_quote:
-                if isinstance(entry, dict):
-                    if isinstance(entry.get("USD"), dict):
-                        quote_usd = entry["USD"]
-                        break
-                    if str(entry.get("symbol") or "").upper() == "USD":
-                        quote_usd = entry
-                        break
-        mcap = quote_usd.get("market_cap") if isinstance(quote_usd, dict) else None
-        if sym and mcap:
-            if sym not in mapping or float(mcap) > float(mapping[sym]):
-                mapping[sym] = float(mcap)
+        for it in items or []:
+            if not isinstance(it, dict):
+                continue
+            sym = str(it.get("symbol") or "").upper().strip()
+            raw_quote = it.get("quote")
+            quote_usd = {}
+            if isinstance(raw_quote, dict):
+                q_val = raw_quote.get("USD")
+                if not isinstance(q_val, dict):
+                    q_val = next((v for v in raw_quote.values() if isinstance(v, dict)), {})
+                if isinstance(q_val, dict):
+                    quote_usd = q_val
+            elif isinstance(raw_quote, list):
+                for entry in raw_quote:
+                    if isinstance(entry, dict):
+                        if isinstance(entry.get("USD"), dict):
+                            quote_usd = entry["USD"]
+                            break
+                        if str(entry.get("symbol") or "").upper() == "USD":
+                            quote_usd = entry
+                            break
+
+            mcap = quote_usd.get("market_cap") if isinstance(quote_usd, dict) else None
+            if sym and mcap:
+                if sym not in mapping or float(mcap) > float(mapping[sym]):
+                    mapping[sym] = float(mcap)
 
         if mapping:
             _MCAP_CACHE["by_symbol"] = mapping
             _MCAP_CACHE["ts"] = now
             print(f"[MCAP OK] geladen: {len(mapping)} Symbole")
+        else:
+            print("[MCAP EMPTY] mapping ist leer")
         else:
             print("[MCAP EMPTY] mapping ist leer")
     except Exception as e:
