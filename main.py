@@ -1165,7 +1165,7 @@ def delete_closed_trade(trade_id: int):
     return {"status": "ok", "closed_trades": get_closed_trades(30)}
 
 
-@app.get("/ping")
+@app.api_route("/ping", methods=["GET", "HEAD"])
 def ping():
     return Response(content="pong", media_type="text/plain")
 
