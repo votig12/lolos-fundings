@@ -621,8 +621,6 @@ import urllib.request
 
 _MCAP_CACHE = {"ts": 0.0, "by_symbol": {}}
 _MCAP_TTL_SEC = 600
-
-
 def get_market_caps_by_symbol():
     now = time.time()
     if _MCAP_CACHE["by_symbol"] and (now - _MCAP_CACHE["ts"]) < _MCAP_TTL_SEC:
@@ -631,7 +629,7 @@ def get_market_caps_by_symbol():
     api_key = os.getenv("CMC_API_KEY", "").strip()
     mapping = {}
 
-        try:
+    try:
         if api_key:
             url = "https://pro-api.coinmarketcap.com/v1/cryptocurrency/listings/latest?start=1&limit=250&convert=USD"
             headers = {
