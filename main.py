@@ -615,7 +615,38 @@ def venue_apr_range(hist_list, venue_name):
         return None
     return max(vals) - min(vals)
 
+import json
+import time
+import urllib.request
 
+_MCAP_CACHE = {"ts": 0.0, "by_symbol": {}}
+_MCAP_TTL_SEC = 600
+
+
+def get_market_caps_by_symbol():
+    now = time.time()
+    if _MCAP_CACHE["by_symbol"] and (now - _MCAP_CACHE["ts"]) < _MCAP_TTL_SEC:
+        return _MCAP_CACHE["by_symbol"]
+
+    try:
+        url = "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&per_page=250&page=1"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            items = json.loads(resp.read().decode("utf-8"))
+        mapping = {}
+        for it in items:
+            sym = str(it.get("symbol") or "").upper().strip()
+            mcap = it.get("market_cap")
+            if sym and mcap:
+                if sym not in mapping or float(mcap) > float(mapping[sym]):
+                    mapping[sym] = float(mcap)
+        if mapping:
+            _MCAP_CACHE["by_symbol"] = mapping
+            _MCAP_CACHE["ts"] = now
+    except Exception:
+        pass
+
+    return _MCAP_CACHE["by_symbol"]
 def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asset_filter="crypto"):
     active_set = set(selected_venues)
     if len(active_set) < 2:
