@@ -759,7 +759,6 @@
       renderControls();
       loadData();
     }
-
     function toggleVenue(v) {
       const warn = document.getElementById("warnMsg");
       if (selectedVenues.includes(v)) {
@@ -792,6 +791,14 @@
       if (status.startsWith("AUFBAU")) return "aufbau";
       if (status.startsWith("UNRUHIG")) return "unruhig";
       return "neu";
+    }
+
+    function fmtMcap(val) {
+      const num = Number(val);
+      if (!Number.isFinite(num) || num <= 0) return "";
+      if (num >= 1e9) return `(${(num / 1e9).toFixed(1).replace(/\.0$/, "")}B)`;
+      if (num >= 1e6) return `(${Math.round(num / 1e6)}M)`;
+      return `(${Math.round(num / 1e3)}K)`;
     }
 
     function fmtUsd(val) {
@@ -893,10 +900,14 @@
           const running = isTradeRunning(r.coin, r.long_venue, r.short_venue);
           const btnClass = running ? "track-btn is-running" : "track-btn";
           const btnText = running ? "● RUNNING" : "▶ Tracken";
+          const mcapText = fmtMcap(r.market_cap);
+          const mcapBadge = mcapText
+            ? ` <span style="font-size:0.76rem; color:#94a3b8; font-weight:500;">${mcapText}</span>`
+            : "";
 
           let rowHtml = `<tr>
             <td class="left">${i + 1}</td>
-            <td class="left sticky-col"><strong>${r.coin}</strong>${r.asset_type === "stock" ? '<span class="stock-tag">STOCK</span>' : ''}</td>
+            <td class="left sticky-col"><strong>${r.coin}</strong>${mcapBadge}${r.asset_type === "stock" ? '<span class="stock-tag">STOCK</span>' : ''}</td>
             <td class="left"><button type="button" class="${btnClass}" onclick="toggleRunning('${r.coin}', '${r.long_venue}', '${r.short_venue}')">${btnText}</button></td>
             <td class="num spread-val">${r.spread.toFixed(1)}%</td>
             ${renderPriceDiffCell(r)}
