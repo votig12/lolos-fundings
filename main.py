@@ -658,7 +658,9 @@ def get_market_caps_by_symbol():
         raw_quote = it.get("quote")
         quote_usd = {}
         if isinstance(raw_quote, dict):
-            q_val = raw_quote.get("USD") or next(iter(raw_quote.values()), {})
+            q_val = raw_quote.get("USD")
+        if not isinstance(q_val, dict):
+            q_val = next((v for v in raw_quote.values() if isinstance(v, dict)), {})
             if isinstance(q_val, dict):
                 quote_usd = q_val
         elif isinstance(raw_quote, list):
