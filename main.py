@@ -728,6 +728,9 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
     mcap_map = get_market_caps_by_symbol()
     for r in latest_rows:
         coin = r[2]
+        mcap = mcap_map.get(coin)
+        if mcap is None or float(mcap) < 50_000_000:
+            continue
         if coin in seen_coins:
             continue
         top_pairs = build_top_pairs_for_row(r, active_set, max_pairs=MAX_PAIRS_PER_COIN)
@@ -751,10 +754,10 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
     else:
         candidates.sort(key=lambda x: x["spread"], reverse=reverse)
 
-    top_150 = candidates[:150]
+    top_200 = candidates[:200]
 
     results = []
-    for item in top_150:
+    for item in top_200:
         coin = item["coin"]
         l_ven = item["long_venue"]
         s_ven = item["short_venue"]
