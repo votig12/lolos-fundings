@@ -649,7 +649,6 @@ def get_market_caps_by_symbol():
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=10) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
-            
     items = payload.get("data") if isinstance(payload, dict) else payload
         for it in items or []:
             if not isinstance(it, dict):
