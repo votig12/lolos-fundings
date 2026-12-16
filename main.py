@@ -673,9 +673,6 @@ def get_market_caps_by_symbol():
         if sym and mcap:
             if sym not in mapping or float(mcap) > float(mapping[sym]):
                 mapping[sym] = float(mcap)
-            if sym and mcap:
-                if sym not in mapping or float(mcap) > float(mapping[sym]):
-                    mapping[sym] = float(mcap)
 
         if mapping:
             _MCAP_CACHE["by_symbol"] = mapping
