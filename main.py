@@ -793,7 +793,13 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
         if len(valid_hist) < 2:
             status = "NEU (Beobachten)"
         elif len(valid_hist) < 12:
-            status = f"AUFBAU ({len(valid_hist)}/12 Scans)"
+            n = len(valid_hist)
+            if sign_flip:
+                status = f"AUFBAU ({n}/12 · +/- Wechsel)"
+            elif max_swing <= 30:
+                status = f"AUFBAU ({n}/12 · bisher stabil)"
+            else:
+                status = f"AUFBAU ({n}/12 · Spanne {max_swing:.0f}%)"
         elif not sign_flip and max_swing <= 30 and spread > 25:
             status = "STABIL"
         elif sign_flip:
