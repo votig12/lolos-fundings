@@ -512,6 +512,12 @@
       let hasAnyPnl = false;
       let simpleApySum = 0;
       let simpleApyCount = 0;
+      
+      runningList.sort((a, b) => {
+    const apyA = Number(computeTradeMetrics(a)?.combinedApr) || 0;
+    const apyB = Number(computeTradeMetrics(b)?.combinedApr) || 0;
+    return apyB - apyA;
+  });
 
       grid.innerHTML = runningList.map((t, idx) => {
         const m = computeTradeMetrics(t);
