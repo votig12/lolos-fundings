@@ -947,6 +947,31 @@
     initManualForm();
     renderControls();
     loadData();
+    function applyStableFilter() {
+  const toggle = document.getElementById("only-stable-toggle");
+  const onlyStable = Boolean(toggle && toggle.checked);
+  const rows = document.querySelectorAll("table tbody tr");
+
+  rows.forEach((tr) => {
+    const text = (tr.innerText || "").toLowerCase();
+    const isUnstable = text.includes("unruhig") || text.includes("aufbau");
+    tr.style.display = onlyStable && isUnstable ? "none" : "";
+  });
+}
+
+const _stableToggle = document.getElementById("only-stable-toggle");
+if (_stableToggle) {
+  _stableToggle.addEventListener("change", applyStableFilter);
+}
+
+const _origLoadData = loadData;
+loadData = async function (...args) {
+  const res = await _origLoadData.apply(this, args);
+  applyStableFilter();
+  return res;
+};
+
+applyStableFilter();
   </script>
 </body>
 </html>
