@@ -949,21 +949,26 @@
     initManualForm();
     renderControls();
     loadData();
-    function applyStableFilter() {
-  const toggle = document.getElementById("only-stable-toggle");
-  const onlyStable = Boolean(toggle && toggle.checked);
-  const rows = document.querySelectorAll("table tbody tr");
+  let onlyStableActive = false;
 
+function applyStableFilter() {
+  const rows = document.querySelectorAll("table tbody tr");
   rows.forEach((tr) => {
     const text = (tr.innerText || "").toLowerCase();
-    const isUnstable = text.includes("unruhig") || text.includes("aufbau");
-    tr.style.display = onlyStable && isUnstable ? "none" : "";
+    const hasClass = Boolean(tr.querySelector(".unruhig, .aufbau"));
+    const isUnstable = hasClass || text.includes("unruhig") || text.includes("aufbau");
+    tr.style.display = onlyStableActive && isUnstable ? "none" : "";
   });
 }
 
-const _stableToggle = document.getElementById("only-stable-toggle");
-if (_stableToggle) {
-  _stableToggle.addEventListener("change", applyStableFilter);
+function toggleStableFilter() {
+  onlyStableActive = !onlyStableActive;
+  const btn = document.getElementById("onlyStableBtn");
+  if (btn) {
+    btn.classList.toggle("active-filter", onlyStableActive);
+    btn.setAttribute("aria-pressed", String(onlyStableActive));
+  }
+  applyStableFilter();
 }
 
 const _origLoadData = loadData;
@@ -973,6 +978,10 @@ loadData = async function (...args) {
   return res;
 };
 
+const _stableTbody = document.querySelector("table tbody");
+if (_stableTbody) {
+  new MutationObserver(() => applyStableFilter()).observe(_stableTbody, { childList: true, subtree: true });
+}
 applyStableFilter();
   </script>
 </body>
