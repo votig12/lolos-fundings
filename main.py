@@ -1,12 +1,15 @@
 import os
 import json
 import sqlite3
+import hmac
+import hashlib
+import secrets
 import threading
 import requests
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Optional
-from fastapi import FastAPI, Query, Response
+from fastapi import FastAPI, Query, Response, Cookie, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -133,6 +136,146 @@ def init_db():
 
     conn.commit()
     conn.close()
+    SESSION_COOKIE = "lolos_session"
+SESSION_DAYS = 14
+
+
+def _db_conn():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
+    return f"{salt}${dk.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        salt, hex_hash = stored.split("$", 1)
+    except ValueError:
+        return False
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
+    return hmac.compare_digest(dk.hex(), hex_hash)
+
+
+class AuthRequest(BaseModel):
+    email: str
+    password: str
+
+
+def get_current_user(session_token: Optional[str] = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
+    if not session_token:
+        raise HTTPException(status_code=401, detail="Nicht eingeloggt")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    conn = _db_conn()
+    try:
+        row = conn.execute(
+            """
+            SELECT u.id, u.email
+            FROM sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.token = ? AND s.expires_at > ?
+            """,
+            (session_token, now_iso),
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(status_code=401, detail="Session abgelaufen oder ungültig")
+    return {"id": row["id"], "email": row["email"]}
+
+
+@app.post("/api/auth/register")
+def auth_register(payload: AuthRequest, response: Response):
+    email = payload.email.strip().lower()
+    if "@" not in email or len(payload.password) < 6:
+        raise HTTPException(status_code=400, detail="Gültige E-Mail und Passwort (min. 6 Zeichen) nötig")
+
+    now = datetime.now(timezone.utc)
+    conn = _db_conn()
+    try:
+        exists = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        if exists:
+            raise HTTPException(status_code=409, detail="E-Mail ist bereits registriert")
+        cur = conn.execute(
+            "INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)",
+            (email, hash_password(payload.password), now.isoformat()),
+        )
+        user_id = cur.lastrowid
+        token = secrets.token_urlsafe(32)
+        expires = (now + timedelta(days=SESSION_DAYS)).isoformat()
+        conn.execute(
+            "INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
+            (token, user_id, expires),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    response.set_cookie(
+        key=SESSION_COOKIE,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        max_age=SESSION_DAYS * 86400,
+        path="/",
+    )
+    return {"id": user_id, "email": email}
+
+
+@app.post("/api/auth/login")
+def auth_login(payload: AuthRequest, response: Response):
+    email = payload.email.strip().lower()
+    conn = _db_conn()
+    try:
+        user = conn.execute(
+            "SELECT id, email, password_hash FROM users WHERE email = ?",
+            (email,),
+        ).fetchone()
+        if not user or not verify_password(payload.password, user["password_hash"]):
+            raise HTTPException(status_code=401, detail="E-Mail oder Passwort falsch")
+
+        now = datetime.now(timezone.utc)
+        token = secrets.token_urlsafe(32)
+        expires = (now + timedelta(days=SESSION_DAYS)).isoformat()
+        conn.execute(
+            "INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
+            (token, user["id"], expires),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    response.set_cookie(
+        key=SESSION_COOKIE,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        max_age=SESSION_DAYS * 86400,
+        path="/",
+    )
+    return {"id": user["id"], "email": user["email"]}
+
+
+@app.post("/api/auth/logout")
+def auth_logout(response: Response, session_token: Optional[str] = Cookie(default=None, alias=SESSION_COOKIE)):
+    if session_token:
+        conn = _db_conn()
+        try:
+            conn.execute("DELETE FROM sessions WHERE token = ?", (session_token,))
+            conn.commit()
+        finally:
+            conn.close()
+    response.delete_cookie(key=SESSION_COOKIE, path="/")
+    return {"ok": True}
+
+
+@app.get("/api/auth/me")
+def auth_me(user: dict = Depends(get_current_user)):
+    return user
 
 
 def clean_symbol(sym):
