@@ -1200,12 +1200,15 @@ def refresh_data():
 
 
 @app.get("/api/running")
-def list_running():
-    return {"running": evaluate_running_trades(), "closed_trades": get_closed_trades(30)}
+def list_running(user: dict = Depends(get_current_user)):
+    return {
+        "running": evaluate_running_trades(user["id"]),
+        "closed_trades": get_closed_trades(30, user["id"]),
+    }
 
 
 @app.post("/api/running")
-def add_running(trade: RunningTradeIn):
+def add_running(trade: RunningTradeIn, user: dict = Depends(get_current_user)):
     coin = trade.coin.strip().upper()
     l_qty = max(float(trade.long_coins or 0.0), 0.0)
     s_qty = max(float(trade.short_coins or 0.0), 0.0)
