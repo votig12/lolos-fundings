@@ -201,7 +201,11 @@
         <h1>Funding Rate Matrix (APR / Jahr)</h1>
         <div class="meta" id="ts">Lade Daten...</div>
       </div>
-      <button type="button" class="refresh" id="refreshBtn" onclick="triggerRefresh()">Jetzt neu scannen</button>
+      <div style="display:flex; align-items:center; gap:8px; margin-left:auto;">
+  <span id="userEmail" style="font-size:0.85rem; color:#94a3b8;"></span>
+  <button type="button" class="refresh" id="refreshBtn" onclick="triggerRefresh()">Jetzt neu scannen</button>
+  <button type="button" class="refresh" id="logoutBtn" style="background:#dc2626;">Logout</button>
+</div>
     
   </div>
     <div class="running-panel" id="runningPanel" style="display:none;">
