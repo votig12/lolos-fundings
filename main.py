@@ -1297,7 +1297,7 @@ def delete_running(coin: str, long_venue: str, short_venue: str, user: dict = De
     now_dt = datetime.now(timezone.utc)
     now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S UTC")
 
-    live_trades = evaluate_running_trades(user["id"])
+    live_trades = evaluate_running_trades()
     matched = next(
         (t for t in live_trades if t["coin"] == target_coin and t["long_venue"] == long_venue and t["short_venue"] == short_venue),
         None
