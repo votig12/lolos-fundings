@@ -164,7 +164,8 @@ def verify_password(password: str, stored: str) -> bool:
 class AuthRequest(BaseModel):
     email: str
     password: str
-
+SESSION_COOKIE = "lolos_session"
+SESSION_DAYS = 14
 
 def get_current_user(session_token: Optional[str] = Cookie(default=None, alias=SESSION_COOKIE)) -> dict:
     if not session_token:
