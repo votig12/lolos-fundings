@@ -1250,11 +1250,11 @@ def update_running_position(pos: RunningPositionUpdate, user: dict = Depends(get
     c.execute('''
         UPDATE running_trades
         SET long_coins = ?, short_coins = ?
-        WHERE coin = ? AND long_venue = ? AND short_venue = ?
-    ''', (l_qty, s_qty, coin, pos.long_venue, pos.short_venue))
+        WHERE user_id = ? AND coin = ? AND long_venue = ? AND short_venue = ?
+        ''', (l_qty, s_qty, user["id"], coin, pos.long_venue, pos.short_venue))
     conn.commit()
     conn.close()
-    return {"status": "ok", "running": evaluate_running_trades()}
+    return {"status": "ok", "running": evaluate_running_trades(user["id"])}
 
 
 @app.delete("/api/running")
