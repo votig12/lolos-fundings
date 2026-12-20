@@ -1360,7 +1360,7 @@ def delete_running(coin: str, long_venue: str, short_venue: str, user: dict = De
     return {
             "status": "ok",
             "running": evaluate_running_trades(),
-            "closed_trades": get_closed_trades(30, user["id"])
+            "closed_trades": get_closed_trades(30),
         }
 
 @app.delete("/api/closed-trades/{trade_id}")
