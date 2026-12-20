@@ -1270,7 +1270,7 @@ def add_running(trade: RunningTradeIn, user: dict = Depends(get_current_user)):
             ''', (coin, trade.long_venue, trade.short_venue, l_qty, s_qty, now_str, user["id"]))
         conn.commit()
         conn.close()
-        return {"status": "ok", "running": evaluate_running_trades(user["id"])}
+        return {"status": "ok", "running": evaluate_running_trades()}
 
 
 @app.put("/api/running/position")
