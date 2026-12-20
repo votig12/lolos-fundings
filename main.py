@@ -111,6 +111,25 @@ def init_db():
         c.execute("ALTER TABLE running_trades ADD COLUMN long_coins REAL DEFAULT 0.0")
     if "short_coins" not in rt_cols:
         c.execute("ALTER TABLE running_trades ADD COLUMN short_coins REAL DEFAULT 0.0")
+    if "user_id" not in rt_cols:
+        c.execute("ALTER TABLE running_trades ADD COLUMN user_id INTEGER")
+
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    ''')
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS sessions (
+            token TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            expires_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users (id)
+        )
+    ''')
 
     conn.commit()
     conn.close()
