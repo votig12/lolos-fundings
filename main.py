@@ -1275,7 +1275,6 @@ def delete_running(coin: str, long_venue: str, short_venue: str, user: dict = De
             "SELECT long_coins, short_coins, created_at FROM running_trades WHERE user_id = ? AND coin = ? AND long_venue = ? AND short_venue = ?",
             (user["id"], target_coin, long_venue, short_venue)
         )
-    )
     rt_row = c.fetchone()
 
     c.execute(
