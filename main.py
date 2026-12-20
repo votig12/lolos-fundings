@@ -1218,9 +1218,9 @@ def add_running(trade: RunningTradeIn, user: dict = Depends(get_current_user)):
     conn.execute("PRAGMA busy_timeout = 30000;")
     c = conn.cursor()
     c.execute(
-        "SELECT id, long_coins, short_coins FROM running_trades WHERE coin = ? AND long_venue = ? AND short_venue = ?",
-        (coin, trade.long_venue, trade.short_venue)
-    )
+            "SELECT id, long_coins, short_coins FROM running_trades WHERE user_id = ? AND coin = ? AND long_venue = ? AND short_venue = ?",
+            (user["id"], coin, trade.long_venue, trade.short_venue)
+        )
     existing = c.fetchone()
     if existing:
         new_l = l_qty if l_qty > 0 else float(existing[1] or 0.0)
@@ -1230,17 +1230,17 @@ def add_running(trade: RunningTradeIn, user: dict = Depends(get_current_user)):
             (new_l, new_s, existing[0])
         )
     else:
-        c.execute('''
-            INSERT INTO running_trades (coin, long_venue, short_venue, long_coins, short_coins, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-        ''', (coin, trade.long_venue, trade.short_venue, l_qty, s_qty, now_str))
-    conn.commit()
-    conn.close()
-    return {"status": "ok", "running": evaluate_running_trades()}
+    c.execute('''
+                INSERT INTO running_trades (coin, long_venue, short_venue, long_coins, short_coins, created_at, user_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ''', (coin, trade.long_venue, trade.short_venue, l_qty, s_qty, now_str, user["id"]))
+        conn.commit()
+        conn.close()
+        return {"status": "ok", "running": evaluate_running_trades(user["id"])}
 
 
 @app.put("/api/running/position")
-def update_running_position(pos: RunningPositionUpdate):
+def update_running_position(pos: RunningPositionUpdate, user: dict = Depends(get_current_user)):
     coin = pos.coin.strip().upper()
     l_qty = max(float(pos.long_coins or 0.0), 0.0)
     s_qty = max(float(pos.short_coins or 0.0), 0.0)
