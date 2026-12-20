@@ -54,7 +54,7 @@ class RunningPositionUpdate(BaseModel):
 
 
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0)
     c = conn.cursor()
     c.execute('''
         CREATE TABLE IF NOT EXISTS snapshots (
