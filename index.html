@@ -1048,19 +1048,29 @@ authForm.onsubmit = async (e) => {
   if (!res.ok) { authError.textContent = data.detail || "Fehler beim Login."; return; }
   hideAuth();
   try {
-  const rRes = await _origFetch("/api/running", { credentials: "include" });
+  const rRes = await _origFetch("/api/running", { cache: "no-store", credentials: "include" });
   if (rRes.ok) {
-    const rData = await rRes.json();
-    runningList = (rData && rData.running) ? rData.running : [];
+    const rData = await rRes.json().catch(() => null);
+    runningList = Array.isArray(rData) ? rData : (Array.isArray(rData?.running) ? rData.running : []);
+    if (typeof saveRunningBackup === "function") saveRunningBackup(runningList);
     if (typeof renderRunningPanel === "function") renderRunningPanel();
   }
 } catch (e) {}
-  if (typeof loadData === "function") loadData();
+if (typeof loadData === "function") loadData();
 };
 
 (async () => {
   const res = await _origFetch("/api/auth/me", { credentials: "include" });
-  if (!res.ok) showAuth();
+  if (!res.ok) { showAuth(); return; }
+  try {
+    const rRes = await _origFetch("/api/running", { cache: "no-store", credentials: "include" });
+    if (rRes.ok) {
+      const rData = await rRes.json().catch(() => null);
+      runningList = Array.isArray(rData) ? rData : (Array.isArray(rData?.running) ? rData.running : []);
+      if (typeof saveRunningBackup === "function") saveRunningBackup(runningList);
+      if (typeof renderRunningPanel === "function") renderRunningPanel();
+    }
+  } catch (e) {}
 })();
     const logoutBtn = document.getElementById("logoutBtn");
 const userEmailEl = document.getElementById("userEmail");
