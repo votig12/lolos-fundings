@@ -1013,7 +1013,7 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
 
 
 def evaluate_running_trades():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0)
     c = conn.cursor()
     c.execute("SELECT id, coin, long_venue, short_venue, long_coins, short_coins, created_at FROM running_trades ORDER BY id DESC")
     trades = c.fetchall()
