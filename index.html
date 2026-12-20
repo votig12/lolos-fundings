@@ -728,7 +728,7 @@
           })
         });
         const data = await res.json();
-        runningList = data.running || [];
+        runningList = (data && data.running) ? data.running : [];
         saveRunningBackup(runningList);
         renderRunningPanel();
         loadData();
@@ -736,18 +736,21 @@
     }
 
     async function removeRunning(coin, longVenue, shortVenue) {
-      const q = `coin=${encodeURIComponent(coin)}&long_venue=${encodeURIComponent(longVenue)}&short_venue=${encodeURIComponent(shortVenue)}`;
-      const res = await fetch(`/api/running?${q}`, { method: "DELETE" });
-      const data = await res.json();
-      runningList = data.running || [];
-      if (Array.isArray(data.closed_trades)) {
-        closedList = data.closed_trades;
-      }
-      saveRunningBackup(runningList);
-      renderRunningPanel();
-      renderClosedPanel();
-      loadData();
-    }
+  const q = `coin=${encodeURIComponent(coin)}&long_venue=${encodeURIComponent(longVenue)}&short_venue=${encodeURIComponent(shortVenue)}`;
+  const res = await fetch(`/api/running?${q}`, { method: "DELETE" });
+  if (!res.ok) return;
+  const data = await res.json().catch(() => null);
+  if (data && Array.isArray(data.running)) {
+    runningList = data.running;
+  } else {
+    runningList = runningList.filter(
+      (x) => !(x.coin === coin && x.long_venue === longVenue && x.short_venue === shortVenue)
+    );
+  }
+  saveRunningBackup(runningList);
+  renderRunningPanel();
+  loadData();
+}
 
     function renderControls() {
       const box = document.getElementById("venuesList");
