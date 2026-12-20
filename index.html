@@ -183,6 +183,18 @@
   </style>
 </head>
 <body>
+  <div id="authModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:9999; align-items:center; justify-content:center; padding:16px;">
+  <div style="width:100%; max-width:380px; background:#141821; border:1px solid #262e3d; border-radius:12px; padding:24px; color:#e6edf3;">
+    <h2 id="authTitle" style="margin:0 0 6px; font-size:20px;">Anmelden</h2>
+    <form id="authForm" style="display:flex; flex-direction:column; gap:10px;">
+      <input id="authEmail" type="email" required placeholder="E-Mail" style="padding:10px; border-radius:8px; border:1px solid #2f394d; background:#0d1017; color:#fff;">
+      <input id="authPassword" type="password" required minlength="6" placeholder="Passwort (min. 6 Zeichen)" style="padding:10px; border-radius:8px; border:1px solid #2f394d; background:#0d1017; color:#fff;">
+      <div id="authError" style="color:#ff6b6b; font-size:13px; min-height:16px;"></div>
+      <button id="authSubmit" type="submit" style="padding:10px; border-radius:8px; border:0; background:#2f6fed; color:#fff; font-weight:600; cursor:pointer;">Einloggen</button>
+    </form>
+    <button id="authToggle" type="button" style="margin-top:10px; width:100%; background:none; border:0; color:#9aa5b4; font-size:13px; cursor:pointer; text-decoration:underline;">Noch keinen Account? Registrieren</button>
+  </div>
+</div>
   <div class="container">
     <div class="header">
       <div>
@@ -983,6 +995,58 @@ if (_stableTbody) {
   new MutationObserver(() => applyStableFilter()).observe(_stableTbody, { childList: true, subtree: true });
 }
 applyStableFilter();
+    let authMode = "login";
+const authModal = document.getElementById("authModal");
+const authForm = document.getElementById("authForm");
+const authError = document.getElementById("authError");
+const authTitle = document.getElementById("authTitle");
+const authSubmit = document.getElementById("authSubmit");
+const authToggle = document.getElementById("authToggle");
+
+function showAuth(msg = "") {
+  authError.textContent = msg;
+  authModal.style.display = "flex";
+}
+function hideAuth() {
+  authModal.style.display = "none";
+}
+
+const _origFetch = window.fetch.bind(window);
+window.fetch = async (url, opts = {}) => {
+  const res = await _origFetch(url, { credentials: "include", ...opts });
+  if (res.status === 401 && !String(url).includes("/api/auth/")) showAuth("Bitte einloggen.");
+  return res;
+};
+
+authToggle.onclick = () => {
+  authMode = authMode === "login" ? "register" : "login";
+  authTitle.textContent = authMode === "login" ? "Anmelden" : "Registrieren";
+  authSubmit.textContent = authMode === "login" ? "Einloggen" : "Account erstellen";
+  authToggle.textContent = authMode === "login" ? "Noch keinen Account? Registrieren" : "Schon einen Account? Anmelden";
+  authError.textContent = "";
+};
+
+authForm.onsubmit = async (e) => {
+  e.preventDefault();
+  authError.textContent = "";
+  const email = document.getElementById("authEmail").value.trim();
+  const password = document.getElementById("authPassword").value;
+  const res = await _origFetch(`/api/auth/${authMode}`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { authError.textContent = data.detail || "Fehler beim Login."; return; }
+  hideAuth();
+  if (typeof loadData === "function") loadData();
+};
+
+(async () => {
+  const res = await _origFetch("/api/auth/me", { credentials: "include" });
+  if (!res.ok) showAuth();
+})();
   </script>
 </body>
 </html>
