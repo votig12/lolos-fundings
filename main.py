@@ -428,7 +428,39 @@ def fetch_whitebit():
 
 def fetch_xt():
     data = {}
-    xt_1h_coins = {"O", "BTW"}
+    xt_intervals = {
+        "O": 1,
+        "BTW": 1,
+        # 4h-Coins (bitte bei XT gegenprüfen):
+        "SKYAI": 4,
+        "HYPE": 4,
+        "RIVER": 4,
+        "STRK": 4,
+        "TAO": 4,
+        "PENGU": 4,
+        "VIRTUAL": 4,
+        "1000BONK": 4,
+        "ENA": 4,
+        "ONDO": 4,
+        "XAU": 4,
+        "ASTER": 4,
+        "XPL": 4,
+        "GRAM": 4,
+        "CC": 4,
+        "SPX": 4,
+        "EVAA": 4,
+        "XAG": 4,
+        "KAS": 4,
+        "ORDI": 4,
+        "TIA": 4,
+        "VVV": 4,
+        "POL": 4,
+        "RENDER": 4,
+        "TRUMP": 4,
+        "JTO": 4,
+        "FARTCOIN": 4,
+        "MEGA": 4,
+    }
     try:
         r = requests.get("https://fapi.xt.com/future/market/v1/public/cg/contracts", headers=HEADERS, timeout=12).json()
         items = r if isinstance(r, list) else r.get("result", [])
@@ -440,7 +472,8 @@ def fetch_xt():
                 oi_contracts = float(item.get("open_interest") or 0)
                 c_size = float(item.get("contractSize") or 1)
                 price = float(item.get("last_price") or item.get("index_price") or 0)
-                per_day = 24 if coin in xt_1h_coins else 3
+                hours = xt_intervals.get(coin.upper(), 8)
+                per_day = 24 / hours
                 data[coin] = {"apr": fr * per_day * 365 * 100, "oi": oi_contracts * c_size * price, "price": price}
     except Exception as e:
         print("XT Error:", e)
