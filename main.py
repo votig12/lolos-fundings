@@ -1230,7 +1230,7 @@ def add_running(trade: RunningTradeIn, user: dict = Depends(get_current_user)):
             (new_l, new_s, existing[0])
         )
     else:
-    c.execute('''
+        c.execute('''
                 INSERT INTO running_trades (coin, long_venue, short_venue, long_coins, short_coins, created_at, user_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
             ''', (coin, trade.long_venue, trade.short_venue, l_qty, s_qty, now_str, user["id"]))
