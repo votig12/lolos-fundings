@@ -357,7 +357,7 @@
         })
       });
       const data = await res.json();
-      runningList = data.running || [];
+      runningList = (data && data.running) ? data.running : [];
       saveRunningBackup(runningList);
       coinEl.value = "";
       renderRunningPanel();
