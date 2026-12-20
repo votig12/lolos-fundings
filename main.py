@@ -1370,7 +1370,7 @@ def delete_closed_trade(trade_id: int, user: dict = Depends(get_current_user)):
     c.execute("DELETE FROM closed_trades WHERE id = ?", (trade_id,))
     conn.commit()
     conn.close()
-    return {"status": "ok", "closed_trades": get_closed_trades(30, user["id"])}
+    return {"status": "ok", "closed_trades": get_closed_trades(30)}
 
 
 @app.api_route("/ping", methods=["GET", "HEAD"])
