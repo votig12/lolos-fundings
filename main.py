@@ -428,7 +428,7 @@ def fetch_whitebit():
 
 def fetch_xt():
     data = {}
-    xt_1h_coins = {"BTW,O"}
+    xt_1h_coins = {"O", "BTW"}
     try:
         r = requests.get("https://fapi.xt.com/future/market/v1/public/cg/contracts", headers=HEADERS, timeout=12).json()
         items = r if isinstance(r, list) else r.get("result", [])
