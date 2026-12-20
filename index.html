@@ -1051,6 +1051,24 @@ authForm.onsubmit = async (e) => {
   const res = await _origFetch("/api/auth/me", { credentials: "include" });
   if (!res.ok) showAuth();
 })();
+    const logoutBtn = document.getElementById("logoutBtn");
+const userEmailEl = document.getElementById("userEmail");
+
+if (logoutBtn) {
+  logoutBtn.onclick = async () => {
+    await _origFetch("/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => {});
+    if (userEmailEl) userEmailEl.textContent = "";
+    showAuth("Ausgeloggt.");
+  };
+}
+
+(async () => {
+  const res = await _origFetch("/api/auth/me", { credentials: "include" });
+  if (res.ok) {
+    const me = await res.json().catch(() => ({}));
+    if (userEmailEl && me.email) userEmailEl.textContent = me.email;
+  }
+})();
   </script>
 </body>
 </html>
