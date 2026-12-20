@@ -1047,6 +1047,14 @@ authForm.onsubmit = async (e) => {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { authError.textContent = data.detail || "Fehler beim Login."; return; }
   hideAuth();
+  try {
+  const rRes = await _origFetch("/api/running", { credentials: "include" });
+  if (rRes.ok) {
+    const rData = await rRes.json();
+    runningList = (rData && rData.running) ? rData.running : [];
+    if (typeof renderRunningPanel === "function") renderRunningPanel();
+  }
+} catch (e) {}
   if (typeof loadData === "function") loadData();
 };
 
