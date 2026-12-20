@@ -1288,7 +1288,7 @@ def update_running_position(pos: RunningPositionUpdate, user: dict = Depends(get
         ''', (l_qty, s_qty, user["id"], coin, pos.long_venue, pos.short_venue))
     conn.commit()
     conn.close()
-    return {"status": "ok", "running": evaluate_running_trades(user["id"])}
+    return {"status": "ok", "running": evaluate_running_trades()}
 
 
 @app.delete("/api/running")
