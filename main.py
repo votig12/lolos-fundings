@@ -1258,12 +1258,12 @@ def update_running_position(pos: RunningPositionUpdate, user: dict = Depends(get
 
 
 @app.delete("/api/running")
-def delete_running(coin: str, long_venue: str, short_venue: str):
+def delete_running(coin: str, long_venue: str, short_venue: str, user: dict = Depends(get_current_user)):
     target_coin = coin.strip().upper()
     now_dt = datetime.now(timezone.utc)
     now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S UTC")
 
-    live_trades = evaluate_running_trades()
+    live_trades = evaluate_running_trades(user["id"])
     matched = next(
         (t for t in live_trades if t["coin"] == target_coin and t["long_venue"] == long_venue and t["short_venue"] == short_venue),
         None
@@ -1272,15 +1272,16 @@ def delete_running(coin: str, long_venue: str, short_venue: str):
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute(
-        "SELECT long_coins, short_coins, created_at FROM running_trades WHERE coin = ? AND long_venue = ? AND short_venue = ?",
-        (target_coin, long_venue, short_venue)
+            "SELECT long_coins, short_coins, created_at FROM running_trades WHERE user_id = ? AND coin = ? AND long_venue = ? AND short_venue = ?",
+            (user["id"], target_coin, long_venue, short_venue)
+        )
     )
     rt_row = c.fetchone()
 
     c.execute(
-        "DELETE FROM running_trades WHERE coin = ? AND long_venue = ? AND short_venue = ?",
-        (target_coin, long_venue, short_venue)
-    )
+            "DELETE FROM running_trades WHERE user_id = ? AND coin = ? AND long_venue = ? AND short_venue = ?",
+            (user["id"], target_coin, long_venue, short_venue)
+        )
 
     if rt_row:
         l_qty = float(rt_row[0] or 0.0)
@@ -1324,20 +1325,19 @@ def delete_running(coin: str, long_venue: str, short_venue: str):
     conn.commit()
     conn.close()
     return {
-        "status": "ok",
-        "running": evaluate_running_trades(),
-        "closed_trades": get_closed_trades(30)
-    }
-
+            "status": "ok",
+            "running": evaluate_running_trades(user["id"]),
+            "closed_trades": get_closed_trades(30, user["id"])
+        }
 
 @app.delete("/api/closed-trades/{trade_id}")
-def delete_closed_trade(trade_id: int):
+def delete_closed_trade(trade_id: int, user: dict = Depends(get_current_user)):
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute("DELETE FROM closed_trades WHERE id = ?", (trade_id,))
     conn.commit()
     conn.close()
-    return {"status": "ok", "closed_trades": get_closed_trades(30)}
+    return {"status": "ok", "closed_trades": get_closed_trades(30, user["id"])}
 
 
 @app.api_route("/ping", methods=["GET", "HEAD"])
