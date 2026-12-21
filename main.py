@@ -513,6 +513,7 @@ def fetch_okx():
             data[coin] = {"apr": apr, "oi": oi_usd, "price": price}
     except Exception as e:
         print("OKX Error:", e)
+    print("OKX loaded:", len(data))
     return data
 
 
