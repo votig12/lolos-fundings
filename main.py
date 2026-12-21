@@ -1360,7 +1360,13 @@ def get_data(
     data, ts = get_latest_analyzed(selected, sort_by=sort, sort_dir=dir, asset_filter=assets)
     running = evaluate_running_trades()
     closed = get_closed_trades(30)
-    return {"timestamp": ts, "data": data, "running": running, "closed_trades": closed}
+    return {
+    "timestamp": ts,
+    "data": data,
+    "running": running,
+    "closed_trades": closed,
+    "venue_groups": VENUE_GROUPS,
+}
 
 
 @app.post("/api/refresh")
