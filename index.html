@@ -259,7 +259,6 @@
       <button type="button" data-group="ALL" class="group-btn active">Alle</button>
       <button type="button" data-group="CEX" class="group-btn">CEX</button>
       <button type="button" data-group="DEX" class="group-btn">DEX</button>
-      <button type="button" data-group="CROSS" class="group-btn">CEX ↔ DEX</button>
     </div>
     <div class="chip-list" id="venuesList"></div>
       <div class="chip-list" id="venuesList"></div>
@@ -1098,16 +1097,7 @@ if (logoutBtn) {
   "Extended": "DEX", "Variational": "DEX",
 };
 
-let activeGroupMode = "ALL"; // ALL | CEX | DEX | CROSS
-
-function isCrossPairRow(tr) {
-  const text = tr.textContent || "";
-  const venues = Object.keys(VENUE_GROUPS).filter((v) => text.includes(v));
-  if (venues.length >= 2) {
-    return new Set(venues.map((v) => VENUE_GROUPS[v])).size > 1;
-  }
-  return true;
-}
+let activeGroupMode = "ALL"; // ALL | CEX | DEX
 
 function applyGroupToChips(mode) {
   const container = document.getElementById("venuesList");
@@ -1122,45 +1112,37 @@ function applyGroupToChips(mode) {
         chip.classList.contains("active-alt") ||
         chip.getAttribute("aria-pressed") === "true" ||
         (chip.textContent || "").includes("✓");
-      const shouldBeActive =
-        !venue || mode === "ALL" || mode === "CROSS" || VENUE_GROUPS[venue] === mode;
+      const shouldBeActive = mode === "ALL" || VENUE_GROUPS[venue] === mode;
       return { chip, venue, isActive, shouldBeActive };
     })
     .filter((item) => item.venue);
 
-  // 1. Erst die Ziel-Börsen einschalten
+  // 1. Erst Ziel-Börsen aktivieren
   chips
     .filter((item) => item.shouldBeActive && !item.isActive)
     .forEach((item) => item.chip.click());
 
-  // 2. Danach die nicht gewünschten Börsen ausschalten
+  // 2. Danach nicht gewünschte Börsen deaktivieren
   chips
     .filter((item) => !item.shouldBeActive && item.isActive)
     .forEach((item) => item.chip.click());
-}
-
-function applyCrossFilterToTable() {
-  const tbody = document.getElementById("tbody");
-  if (!tbody) return;
-
-  Array.from(tbody.querySelectorAll("tr")).forEach((tr) => {
-    tr.style.display = activeGroupMode !== "CROSS" || isCrossPairRow(tr) ? "" : "none";
-  });
 }
 
 document.getElementById("venue-group-filters")?.addEventListener("click", (e) => {
   const btn = e.target.closest(".group-btn");
   if (!btn) return;
 
-  activeGroupMode = btn.dataset.group === "CROSS" ? "CROSS" : "ALL";
+  activeGroupMode = btn.dataset.group || "ALL";
   document.querySelectorAll("#venue-group-filters .group-btn").forEach((b) => {
     b.classList.toggle("active", b === btn);
   });
 
-  if (typeof renderTable === "function") {
+  applyGroupToChips(activeGroupMode);
+
+  if (typeof loadData === "function") {
+    loadData();
+  } else if (typeof renderTable === "function") {
     renderTable();
-  } else if (typeof applyCrossFilterToTable === "function") {
-    applyCrossFilterToTable();
   }
 });
   </script>
