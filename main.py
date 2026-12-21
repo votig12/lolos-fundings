@@ -456,6 +456,7 @@ def fetch_xt():
         "POL": 4,
         "RENDER": 4,
         "TRUMP": 4,
+        "PUMP": 4,
         "JTO": 4,
         "FARTCOIN": 4,
         "MEGA": 4,
