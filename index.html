@@ -1113,20 +1113,30 @@ function applyGroupToChips(mode) {
   const container = document.getElementById("venuesList");
   if (!container) return;
 
-  const chips = Array.from(container.querySelectorAll("button, .chip"));
-  chips.forEach((chip) => {
-    const label = (chip.textContent || "").replace("✓", "").trim();
-    const venue = Object.keys(VENUE_GROUPS).find((v) => label.startsWith(v));
-    if (!venue) return;
+  const chips = Array.from(container.querySelectorAll("button, .chip"))
+    .map((chip) => {
+      const label = (chip.textContent || "").replace(/[✓×]/g, "").trim();
+      const venue = Object.keys(VENUE_GROUPS).find((v) => label.startsWith(v));
+      const isActive =
+        chip.classList.contains("active") ||
+        chip.classList.contains("active-alt") ||
+        chip.getAttribute("aria-pressed") === "true" ||
+        (chip.textContent || "").includes("✓");
+      const shouldBeActive =
+        !venue || mode === "ALL" || mode === "CROSS" || VENUE_GROUPS[venue] === mode;
+      return { chip, venue, isActive, shouldBeActive };
+    })
+    .filter((item) => item.venue);
 
-    const shouldBeActive = mode === "ALL" || mode === "CROSS" || VENUE_GROUPS[venue] === mode;
-    const isActive =
-      chip.classList.contains("active") ||
-      chip.classList.contains("active-alt") ||
-      chip.getAttribute("aria-pressed") === "true";
+  // 1. Erst die Ziel-Börsen einschalten
+  chips
+    .filter((item) => item.shouldBeActive && !item.isActive)
+    .forEach((item) => item.chip.click());
 
-    if (shouldBeActive !== isActive) chip.click();
-  });
+  // 2. Danach die nicht gewünschten Börsen ausschalten
+  chips
+    .filter((item) => !item.shouldBeActive && item.isActive)
+    .forEach((item) => item.chip.click());
 }
 
 function applyCrossFilterToTable() {
