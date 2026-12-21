@@ -510,7 +510,7 @@ def fetch_okx():
                     intervals[inst_id] = diff_h
 
             hrs = intervals.get(inst_id) or 8
-    apr = fr * (24.0 / hrs) * 365 * 100
+            apr = fr * (24.0 / hrs) * 365 * 100
             data[coin] = {"apr": apr, "oi": oi_usd, "price": price}
     except Exception as e:
         print("OKX Error:", e)
