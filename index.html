@@ -1100,8 +1100,42 @@ if (logoutBtn) {
 
 let activeGroupMode = "ALL"; // ALL | CEX | DEX | CROSS
 
-function isCrossPair(row) {
-  return VENUE_GROUPS[row.long_venue] !== VENUE_GROUPS[row.short_venue];
+function isCrossPairRow(tr) {
+  const text = tr.textContent || "";
+  const venues = Object.keys(VENUE_GROUPS).filter((v) => text.includes(v));
+  if (venues.length >= 2) {
+    return new Set(venues.map((v) => VENUE_GROUPS[v])).size > 1;
+  }
+  return true;
+}
+
+function applyGroupToChips(mode) {
+  const container = document.getElementById("venuesList");
+  if (!container) return;
+
+  const chips = Array.from(container.querySelectorAll("button, .chip"));
+  chips.forEach((chip) => {
+    const label = (chip.textContent || "").replace("✓", "").trim();
+    const venue = Object.keys(VENUE_GROUPS).find((v) => label.startsWith(v));
+    if (!venue) return;
+
+    const shouldBeActive = mode === "ALL" || mode === "CROSS" || VENUE_GROUPS[venue] === mode;
+    const isActive =
+      chip.classList.contains("active") ||
+      chip.classList.contains("active-alt") ||
+      chip.getAttribute("aria-pressed") === "true";
+
+    if (shouldBeActive !== isActive) chip.click();
+  });
+}
+
+function applyCrossFilterToTable() {
+  const tbody = document.getElementById("tbody");
+  if (!tbody) return;
+
+  Array.from(tbody.querySelectorAll("tr")).forEach((tr) => {
+    tr.style.display = activeGroupMode !== "CROSS" || isCrossPairRow(tr) ? "" : "none";
+  });
 }
 
 document.getElementById("venue-group-filters")?.addEventListener("click", (e) => {
@@ -1113,18 +1147,13 @@ document.getElementById("venue-group-filters")?.addEventListener("click", (e) =>
     b.classList.toggle("active", b === btn);
   });
 
-  const allVenues = Object.keys(VENUE_GROUPS);
-  let nextVenues = allVenues;
+  applyGroupToChips(activeGroupMode);
 
-  if (activeGroupMode === "CEX") {
-    nextVenues = allVenues.filter((v) => VENUE_GROUPS[v] === "CEX");
-  } else if (activeGroupMode === "DEX") {
-    nextVenues = allVenues.filter((v) => VENUE_GROUPS[v] === "DEX");
+  if (typeof loadData === "function") {
+    Promise.resolve(loadData()).finally(applyCrossFilterToTable);
+  } else {
+    applyCrossFilterToTable();
   }
-
-  if (typeof setSelectedVenues === "function") setSelectedVenues(nextVenues);
-  if (typeof loadData === "function") loadData();
-  if (typeof renderTable === "function") renderTable();
 });
   </script>
 </body>
