@@ -439,6 +439,7 @@ def fetch_xt():
         "PENGU": 4,
         "VIRTUAL": 4,
         "1000BONK": 4,
+        "PIEVERSE": 4,
         "ENA": 4,
         "ONDO": 4,
         "XAU": 4,
