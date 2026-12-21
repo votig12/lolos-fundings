@@ -1152,16 +1152,14 @@ document.getElementById("venue-group-filters")?.addEventListener("click", (e) =>
   const btn = e.target.closest(".group-btn");
   if (!btn) return;
 
-  activeGroupMode = btn.dataset.group;
+  activeGroupMode = btn.dataset.group === "CROSS" ? "CROSS" : "ALL";
   document.querySelectorAll("#venue-group-filters .group-btn").forEach((b) => {
     b.classList.toggle("active", b === btn);
   });
 
-  applyGroupToChips(activeGroupMode);
-
-  if (typeof loadData === "function") {
-    Promise.resolve(loadData()).finally(applyCrossFilterToTable);
-  } else {
+  if (typeof renderTable === "function") {
+    renderTable();
+  } else if (typeof applyCrossFilterToTable === "function") {
     applyCrossFilterToTable();
   }
 });
