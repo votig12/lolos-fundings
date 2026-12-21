@@ -22,7 +22,8 @@ MAX_PAIRS_PER_COIN = 2
 MIN_PAIR_OI_USD = 2_000_000
 ALL_VENUES = [
     "Bybit", "Binance", "Gate.io", "Hyperliquid", "Bitget",
-    "WhiteBIT", "XT.com", "OKX", "Aster", "Lighter", "Extended", "Variational"
+    "WhiteBIT", "XT.com", "OKX", "Aster", "Lighter", "Extended", "Variational",
+]
 ]
 ]
 BITGET_FUNDING_HOURS = {
