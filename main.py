@@ -32,6 +32,10 @@ BYBIT_FUNDING_HOURS = {
     # Nur Ausnahmen eintragen, z. B.:
     # "COINX": 4,
 }
+OKX_FUNDING_HOURS = {
+    # Nur Ausnahmen eintragen, z. B.:
+    # "COINX": 4,
+}
 
 STOCK_TICKERS = {
     "AAPL", "MSFT", "NVDA", "GOOGL", "GOOG", "AMZN", "META", "TSLA", "AVGO", "ORCL",
@@ -450,6 +454,65 @@ def fetch_bitget():
                 data[coin] = {"apr": apr, "oi": oi_coins * price, "price": price}
     except Exception as e:
         print("Bitget Error:", e)
+    return data
+
+def fetch_okx():
+    data = {}
+    intervals = {}
+    try:
+        # 1) Alle SWAP-Ticker (Preis) in einem Call
+        r_tick = requests.get(
+            "https://www.okx.com/api/v5/market/tickers?instType=SWAP",
+            headers=HEADERS,
+            timeout=12,
+        ).json()
+        tickers = {}
+        for t in r_tick.get("data", []):
+            inst_id = t.get("instId", "")
+            if inst_id.endswith("-USDT-SWAP"):
+                tickers[inst_id] = float(t.get("last") or 0)
+
+        # 2) Open Interest in USD in einem Call
+        oi_map = {}
+        try:
+            r_oi = requests.get(
+                "https://www.okx.com/api/v5/public/open-interest?instType=SWAP",
+                headers=HEADERS,
+                timeout=12,
+            ).json()
+            for item in r_oi.get("data", []):
+                inst_id = item.get("instId", "")
+                if inst_id.endswith("-USDT-SWAP"):
+                    oi_map[inst_id] = float(item.get("oiUsd") or 0)
+        except Exception as e:
+            print("OKX OI Warning:", e)
+
+        # 3) Funding-Rates inkl. automatischem Intervall (fundingTime -> nextFundingTime)
+        r_fr = requests.get(
+            "https://www.okx.com/api/v5/public/funding-rate?instId=ANY",
+            headers=HEADERS,
+            timeout=12,
+        ).json()
+        for item in r_fr.get("data", []):
+            inst_id = item.get("instId", "")
+            if not inst_id.endswith("-USDT-SWAP"):
+                continue
+            coin = clean_symbol(inst_id.replace("-USDT-SWAP", "USDT"))
+            fr = float(item.get("fundingRate") or 0)
+            price = tickers.get(inst_id, 0.0)
+            oi_usd = oi_map.get(inst_id, 0.0)
+
+            ft = item.get("fundingTime")
+            nft = item.get("nextFundingTime")
+            if ft and nft:
+                diff_h = round((int(nft) - int(ft)) / 3_600_000)
+                if diff_h in (1, 2, 4, 8):
+                    intervals[inst_id] = diff_h
+
+            apr = _calc_apr(fr, coin, OKX_FUNDING_HOURS, intervals, inst_id, default_hours=8)
+            data[coin] = {"apr": apr, "oi": oi_usd, "price": price}
+    except Exception as e:
+        print("OKX Error:", e)
     return data
 
 
