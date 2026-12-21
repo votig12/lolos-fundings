@@ -24,6 +24,23 @@ ALL_VENUES = [
     "Bybit", "Binance", "Gate.io", "Hyperliquid", "Bitget",
     "WhiteBIT", "XT.com", "OKX", "Aster", "Lighter", "Extended", "Variational",
 ]
+VENUE_GROUPS = {
+    "Bybit": "CEX",
+    "Binance": "CEX",
+    "Gate.io": "CEX",
+    "Bitget": "CEX",
+    "WhiteBIT": "CEX",
+    "XT.com": "CEX",
+    "OKX": "CEX",
+    "Hyperliquid": "DEX",
+    "Aster": "DEX",
+    "Lighter": "DEX",
+    "Extended": "DEX",
+    "Variational": "DEX",
+}
+
+CEX_VENUES = [v for v in ALL_VENUES if VENUE_GROUPS.get(v) == "CEX"]
+DEX_VENUES = [v for v in ALL_VENUES if VENUE_GROUPS.get(v) == "DEX"]
 BITGET_FUNDING_HOURS = {
     # Nur Ausnahmen eintragen, z. B.:
     # "COINX": 4,
