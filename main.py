@@ -28,6 +28,10 @@ BITGET_FUNDING_HOURS = {
     # Nur Ausnahmen eintragen, z. B.:
     # "COINX": 4,
 }
+BYBIT_FUNDING_HOURS = {
+    # Nur Ausnahmen eintragen, z. B.:
+    # "COINX": 4,
+}
 
 STOCK_TICKERS = {
     "AAPL", "MSFT", "NVDA", "GOOGL", "GOOG", "AMZN", "META", "TSLA", "AVGO", "ORCL",
@@ -294,8 +298,27 @@ def clean_symbol(sym):
 
 def fetch_bybit():
     data = {}
+    intervals = {}
     try:
-        r = requests.get("https://api.bybit.com/v5/market/tickers?category=linear", headers=HEADERS, timeout=12).json()
+        r_int = requests.get(
+            "https://api.bybit.com/v5/market/instruments-info?category=linear",
+            headers=HEADERS,
+            timeout=12,
+        ).json()
+        for item in r_int.get("result", {}).get("list", []):
+            sym_i = item.get("symbol", "")
+            val = item.get("fundingInterval")
+            if sym_i and val:
+                intervals[sym_i] = int(val) // 60
+    except Exception as e:
+        print("Bybit Interval Warning:", e)
+
+    try:
+        r = requests.get(
+            "https://api.bybit.com/v5/market/tickers?category=linear",
+            headers=HEADERS,
+            timeout=12,
+        ).json()
         for item in r.get("result", {}).get("list", []):
             sym = item.get("symbol", "")
             if sym.endswith("USDT"):
@@ -303,7 +326,9 @@ def fetch_bybit():
                 fr = float(item.get("fundingRate") or 0)
                 oi = float(item.get("openInterestValue") or 0)
                 price = float(item.get("lastPrice") or item.get("markPrice") or 0)
-                data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi, "price": price}
+                hours = BYBIT_FUNDING_HOURS.get(coin) or intervals.get(sym, 8)
+                apr = fr * (24 / hours) * 365 * 100
+                data[coin] = {"apr": apr, "oi": oi, "price": price}
     except Exception as e:
         print("Bybit Error:", e)
     return data
