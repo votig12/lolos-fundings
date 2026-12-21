@@ -515,6 +515,7 @@ def fetch_okx():
     except Exception as e:
         print("OKX Error:", e)
     print("OKX loaded:", len(data))
+    print("OKX sample:", list(data.keys())[:15], "BCH:", "BCH" in data, "TRUMP:", "TRUMP" in data)
     return data
 
 
