@@ -24,8 +24,6 @@ ALL_VENUES = [
     "Bybit", "Binance", "Gate.io", "Hyperliquid", "Bitget",
     "WhiteBIT", "XT.com", "OKX", "Aster", "Lighter", "Extended", "Variational",
 ]
-]
-]
 BITGET_FUNDING_HOURS = {
     # Nur Ausnahmen eintragen, z. B.:
     # "COINX": 4,
