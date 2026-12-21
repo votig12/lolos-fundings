@@ -707,7 +707,7 @@ def fetch_cmc_marketcaps(limit=500):
 
 
 def update_all_data():
-    print(f"[{datetime.now()}] Starte 11-Boersen-Scan...")
+    print(f"[{datetime.now()}] Starte 12-Boersen-Scan...")
     fetchers = {
         "Bybit": fetch_bybit,
         "Binance": fetch_binance,
@@ -720,6 +720,7 @@ def update_all_data():
         "Lighter": fetch_lighter,
         "Extended": fetch_extended,
         "Variational": fetch_variational,
+        "OKX": fetch_okx,
     }
 
     venues = {}
