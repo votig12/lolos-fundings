@@ -24,6 +24,10 @@ ALL_VENUES = [
     "Bybit", "Binance", "Gate.io", "Hyperliquid", "Bitget",
     "WhiteBIT", "XT.com", "Aster", "Lighter", "Extended", "Variational"
 ]
+BITGET_FUNDING_HOURS = {
+    # Nur Ausnahmen eintragen, z. B.:
+    # "COINX": 4,
+}
 
 STOCK_TICKERS = {
     "AAPL", "MSFT", "NVDA", "GOOGL", "GOOG", "AMZN", "META", "TSLA", "AVGO", "ORCL",
@@ -388,8 +392,27 @@ def fetch_hyperliquid():
 
 def fetch_bitget():
     data = {}
+    intervals = {}
     try:
-        r = requests.get("https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES", headers=HEADERS, timeout=12).json()
+        r_int = requests.get(
+            "https://api.bitget.com/api/v2/mix/market/current-fund-rate?productType=USDT-FUTURES",
+            headers=HEADERS,
+            timeout=12,
+        ).json()
+        for item in r_int.get("data", []):
+            sym_i = item.get("symbol", "")
+            val = item.get("fundingRateInterval")
+            if sym_i and val:
+                intervals[sym_i] = int(val)
+    except Exception as e:
+        print("Bitget Interval Warning:", e)
+
+    try:
+        r = requests.get(
+            "https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES",
+            headers=HEADERS,
+            timeout=12,
+        ).json()
         for item in r.get("data", []):
             sym = item.get("symbol", "")
             if sym.endswith("USDT"):
@@ -397,7 +420,9 @@ def fetch_bitget():
                 fr = float(item.get("fundingRate") or 0)
                 oi_coins = float(item.get("holdingAmount") or 0)
                 price = float(item.get("lastPr") or 0)
-                data[coin] = {"apr": fr * 3 * 365 * 100, "oi": oi_coins * price, "price": price}
+                hours = BITGET_FUNDING_HOURS.get(coin) or intervals.get(sym, 8)
+                apr = fr * (24 / hours) * 365 * 100
+                data[coin] = {"apr": apr, "oi": oi_coins * price, "price": price}
     except Exception as e:
         print("Bitget Error:", e)
     return data
