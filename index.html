@@ -1084,6 +1084,41 @@ if (logoutBtn) {
     showAuth("Ausgeloggt.");
   };
 }
+    const VENUE_GROUPS = {
+  "Bybit": "CEX", "Binance": "CEX", "Gate.io": "CEX", "Bitget": "CEX",
+  "WhiteBIT": "CEX", "XT.com": "CEX", "OKX": "CEX",
+  "Hyperliquid": "DEX", "Aster": "DEX", "Lighter": "DEX",
+  "Extended": "DEX", "Variational": "DEX",
+};
+
+let activeGroupMode = "ALL"; // ALL | CEX | DEX | CROSS
+
+function isCrossPair(row) {
+  return VENUE_GROUPS[row.long_venue] !== VENUE_GROUPS[row.short_venue];
+}
+
+document.getElementById("venue-group-filters")?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".group-btn");
+  if (!btn) return;
+
+  activeGroupMode = btn.dataset.group;
+  document.querySelectorAll("#venue-group-filters .group-btn").forEach((b) => {
+    b.classList.toggle("active", b === btn);
+  });
+
+  const allVenues = Object.keys(VENUE_GROUPS);
+  let nextVenues = allVenues;
+
+  if (activeGroupMode === "CEX") {
+    nextVenues = allVenues.filter((v) => VENUE_GROUPS[v] === "CEX");
+  } else if (activeGroupMode === "DEX") {
+    nextVenues = allVenues.filter((v) => VENUE_GROUPS[v] === "DEX");
+  }
+
+  if (typeof setSelectedVenues === "function") setSelectedVenues(nextVenues);
+  if (typeof loadData === "function") loadData();
+  if (typeof renderTable === "function") renderTable();
+});
   </script>
 </body>
 </html>
