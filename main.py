@@ -193,18 +193,21 @@ def get_current_user(session_token: Optional[str] = Cookie(default=None, alias=S
     if not session_token:
         raise HTTPException(status_code=401, detail="Nicht eingeloggt")
     now_iso = datetime.now(timezone.utc).isoformat()
-    conn = _db_conn()
+    conn = get_db()
+    c = conn.cursor()
     try:
-        row = conn.execute(
+        c.execute(
             """
             SELECT u.id, u.email
             FROM sessions s
             JOIN users u ON u.id = s.user_id
-            WHERE s.token = ? AND s.expires_at > ?
+            WHERE s.token = %s AND s.expires_at > %s
             """,
             (session_token, now_iso),
-        ).fetchone()
+        )
+        row = c.fetchone()
     finally:
+        c.close()
         conn.close()
     if not row:
         raise HTTPException(status_code=401, detail="Session abgelaufen oder ungültig")
