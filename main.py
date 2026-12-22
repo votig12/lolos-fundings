@@ -297,7 +297,7 @@ def auth_logout(response: Response, session_token: Optional[str] = Cookie(defaul
     if session_token:
         conn = _db_conn()
         try:
-            conn.execute("DELETE FROM sessions WHERE token = ?", (session_token,))
+            conn.execute("DELETE FROM sessions WHERE token = %s", (session_token,))
             conn.commit()
         finally:
             conn.close()
