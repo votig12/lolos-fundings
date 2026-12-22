@@ -759,15 +759,22 @@ const ALL_VENUES = [...CEX_VENUES, ...DEX_VENUES];
     function renderControls() {
       const box = document.getElementById("venuesList");
       box.innerHTML = "";
-      ALL_VENUES.forEach(v => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        const isActive = selectedVenues.includes(v);
-        btn.className = "chip" + (isActive ? " active" : "");
-        btn.textContent = (isActive ? "✓ " : "✕ ") + v;
-        btn.addEventListener("click", () => toggleVenue(v));
-        box.appendChild(btn);
-      });
+      const orderedVenues = [...ALL_VENUES].sort((a, b) => {
+  const aActive = selectedVenues.includes(a) ? 0 : 1;
+  const bActive = selectedVenues.includes(b) ? 0 : 1;
+  if (aActive !== bActive) return aActive - bActive;
+  return ALL_VENUES.indexOf(a) - ALL_VENUES.indexOf(b);
+});
+
+orderedVenues.forEach(v => {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  const isActive = selectedVenues.includes(v);
+  btn.className = "chip" + (isActive ? " active" : "");
+  btn.textContent = (isActive ? "✓ " : "✕ ") + v;
+  btn.addEventListener("click", () => toggleVenue(v));
+  box.appendChild(btn);
+});
 
       document.getElementById("assetCryptoBtn").className = "chip" + (prefs.assets === "crypto" ? " active-alt" : "");
       document.getElementById("assetAllBtn").className = "chip" + (prefs.assets === "all" ? " active-alt" : "");
