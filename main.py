@@ -116,28 +116,24 @@ def init_db():
             UNIQUE(coin, long_venue, short_venue)
         )
     """)
-    conn.commit()
-    c.close()
-    conn.close()
-    ''')
-    c.execute('''
+    c.execute("""
         CREATE TABLE IF NOT EXISTS closed_trades (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             coin TEXT NOT NULL,
             long_venue TEXT NOT NULL,
             short_venue TEXT NOT NULL,
-            coins_per_leg REAL DEFAULT 0.0,
-            total_coins REAL DEFAULT 0.0,
-            total_usd REAL DEFAULT 0.0,
+            coins_per_leg DOUBLE PRECISION DEFAULT 0.0,
+            total_coins DOUBLE PRECISION DEFAULT 0.0,
+            total_usd DOUBLE PRECISION DEFAULT 0.0,
             started_at TEXT,
             stopped_at TEXT,
             duration_str TEXT,
-            last_net_apr REAL,
-            last_24h_usd REAL,
-            est_earned_usd REAL,
+            last_net_apr DOUBLE PRECISION,
+            last_24h_usd DOUBLE PRECISION,
+            est_earned_usd DOUBLE PRECISION,
             created_at TEXT
         )
-    ''')
+    """)
     c.execute("ALTER TABLE snapshots ADD COLUMN IF NOT EXISTS venue_rates TEXT")
     c.execute("ALTER TABLE snapshots ADD COLUMN IF NOT EXISTS asset_type TEXT DEFAULT 'crypto'")
 
