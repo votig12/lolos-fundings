@@ -1182,7 +1182,7 @@ def evaluate_running_trades():
         conn.close()
         return []
 
-    c.execute("SELECT DISTINCT timestamp FROM snapshots ORDER BY id DESC LIMIT 1")
+    c.execute("SELECT timestamp FROM snapshots ORDER BY id DESC LIMIT 1")
     ts_row = c.fetchone()
     latest_by_coin = {}
     if ts_row:
