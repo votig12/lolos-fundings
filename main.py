@@ -218,24 +218,27 @@ def auth_register(payload: AuthRequest, response: Response):
         raise HTTPException(status_code=400, detail="Gültige E-Mail und Passwort (min. 6 Zeichen) nötig")
 
     now = datetime.now(timezone.utc)
-    conn = _db_conn()
+    conn = get_db()
+    c = conn.cursor()
     try:
-        exists = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        c.execute("SELECT id FROM users WHERE email = %s", (email,))
+        exists = c.fetchone()
         if exists:
             raise HTTPException(status_code=409, detail="E-Mail ist bereits registriert")
-        cur = conn.execute(
-            "INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)",
+        c.execute(
+            "INSERT INTO users (email, password_hash, created_at) VALUES (%s, %s, %s) RETURNING id",
             (email, hash_password(payload.password), now.isoformat()),
         )
-        user_id = cur.lastrowid
+        user_id = c.fetchone()["id"]
         token = secrets.token_urlsafe(32)
         expires = (now + timedelta(days=SESSION_DAYS)).isoformat()
-        conn.execute(
-            "INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
+        c.execute(
+            "INSERT INTO sessions (token, user_id, expires_at) VALUES (%s, %s, %s)",
             (token, user_id, expires),
         )
         conn.commit()
     finally:
+        c.close()
         conn.close()
 
     response.set_cookie(
