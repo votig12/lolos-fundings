@@ -1514,10 +1514,11 @@ def delete_running(coin: str, long_venue: str, short_venue: str, user: dict = De
             est_earned_usd = round(float(last_24h_usd) * (elapsed_sec / 86400.0), 2)
 
         c.execute('''
-            INSERT INTO closed_trades (
-                coin, long_venue, short_venue, coins_per_leg, total_coins, total_usd,
-                started_at, stopped_at, duration_str, last_net_apr, last_24h_usd, est_earned_usd, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO closed_trades (
+        coin, long_venue, short_venue, coins_per_leg, total_coins, total_usd,
+        started_at, stopped_at, duration_str, last_net_apr, last_24h_usd, est_earned_usd, created_at
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+''', (
         ''', (
             target_coin,
             long_venue,
