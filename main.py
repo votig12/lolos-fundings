@@ -754,7 +754,7 @@ def update_all_data():
 
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     conn = get_db()
-c = conn.cursor()
+    c = conn.cursor()
 
     for coin in all_coins:
         if not coin:
