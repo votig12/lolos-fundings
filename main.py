@@ -1500,10 +1500,14 @@ def delete_running(coin: str, long_venue: str, short_venue: str, user: dict = De
             s_qty = float(rt_row.get("short_coins") or 0.0)
             started_str = rt_row.get("created_at") or now_str
         else:
-            l_qty = float(rt_row[0] or 0.0)
-            s_qty = float(rt_row[1] or 0.0)
-            started_str = rt_row[2] or now_str
-        started_str = rt_row[2] or now_str
+            try:
+                l_qty = float(rt_row[0] or 0.0)
+                s_qty = float(rt_row[1] or 0.0)
+                started_str = rt_row[2] or now_str
+            except (KeyError, IndexError, TypeError):
+                l_qty = 0.0
+                s_qty = 0.0
+                started_str = now_str
         started_dt = parse_utc_timestamp(started_str)
         elapsed_sec = max((now_dt - started_dt).total_seconds(), 0.0) if started_dt else 0.0
         duration_str = format_duration(elapsed_sec)
