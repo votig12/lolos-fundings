@@ -255,24 +255,27 @@ def auth_register(payload: AuthRequest, response: Response):
 @app.post("/api/auth/login")
 def auth_login(payload: AuthRequest, response: Response):
     email = payload.email.strip().lower()
-    conn = _db_conn()
+    conn = get_db()
+    c = conn.cursor()
     try:
-        user = conn.execute(
-            "SELECT id, email, password_hash FROM users WHERE email = ?",
+        c.execute(
+            "SELECT id, email, password_hash FROM users WHERE email = %s",
             (email,),
-        ).fetchone()
+        )
+        user = c.fetchone()
         if not user or not verify_password(payload.password, user["password_hash"]):
             raise HTTPException(status_code=401, detail="E-Mail oder Passwort falsch")
 
         now = datetime.now(timezone.utc)
         token = secrets.token_urlsafe(32)
         expires = (now + timedelta(days=SESSION_DAYS)).isoformat()
-        conn.execute(
-            "INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
+        c.execute(
+            "INSERT INTO sessions (token, user_id, expires_at) VALUES (%s, %s, %s)",
             (token, user["id"], expires),
         )
         conn.commit()
     finally:
+        c.close()
         conn.close()
 
     response.set_cookie(
