@@ -1,6 +1,7 @@
 import os
 import json
-import sqlite3
+import psycopg2
+from psycopg2.extras import RealDictCursor
 import hmac
 import hashlib
 import secrets
@@ -15,7 +16,10 @@ from pydantic import BaseModel
 from apscheduler.schedulers.background import BackgroundScheduler
 
 app = FastAPI()
-DB_PATH = "funding_history.db"
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+def get_db():
+    return psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 MIN_MCAP_USD = 80_000_000
 MAX_PAIRS_PER_COIN = 2
@@ -83,34 +87,38 @@ class RunningPositionUpdate(BaseModel):
 
 
 def init_db():
-    conn = sqlite3.connect(DB_PATH, timeout=30.0)
+    conn = get_db()
     c = conn.cursor()
-    c.execute('''
+    c.execute("""
         CREATE TABLE IF NOT EXISTS snapshots (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             timestamp TEXT,
             coin TEXT,
-            oi_usd REAL,
-            spread_apr REAL,
+            oi_usd DOUBLE PRECISION,
+            spread_apr DOUBLE PRECISION,
             long_venue TEXT,
-            long_apr REAL,
+            long_apr DOUBLE PRECISION,
             short_venue TEXT,
-            short_apr REAL,
+            short_apr DOUBLE PRECISION,
             venue_rates TEXT,
             asset_type TEXT
         )
-    ''')
-    c.execute('''
+    """)
+    c.execute("""
         CREATE TABLE IF NOT EXISTS running_trades (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             coin TEXT NOT NULL,
             long_venue TEXT NOT NULL,
             short_venue TEXT NOT NULL,
-            long_coins REAL DEFAULT 0.0,
-            short_coins REAL DEFAULT 0.0,
+            long_coins DOUBLE PRECISION DEFAULT 0.0,
+            short_coins DOUBLE PRECISION DEFAULT 0.0,
             created_at TEXT,
             UNIQUE(coin, long_venue, short_venue)
         )
+    """)
+    conn.commit()
+    c.close()
+    conn.close()
     ''')
     c.execute('''
         CREATE TABLE IF NOT EXISTS closed_trades (
