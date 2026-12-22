@@ -1516,9 +1516,11 @@ def delete_running(coin: str, long_venue: str, short_venue: str, user: dict = De
         last_net_apr = matched.get("net_apr") if matched else None
         last_24h_usd = matched.get("pnl_24h_usd") if matched else None
 
-        est_earned_usd = None
-        if last_24h_usd is not None:
-            est_earned_usd = round(float(last_24h_usd) * (elapsed_sec / 86400.0), 2)
+    est_earned_usd = None
+    if last_24h_usd is not None:
+    est_earned_usd = round(float(last_24h_usd) * (elapsed_sec / 86400.0), 2)
+    coins_per_leg = round((l_qty + s_qty) / 2.0, 4) if (l_qty or s_qty) else 0.0
+    total_coins = round(l_qty + s_qty, 4)
 
     c.execute('''
     INSERT INTO closed_trades (
