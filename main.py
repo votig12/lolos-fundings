@@ -138,21 +138,12 @@ def init_db():
             created_at TEXT
         )
     ''')
-    c.execute("PRAGMA table_info(snapshots)")
-    cols = [row[1] for row in c.fetchall()]
-    if "venue_rates" not in cols:
-        c.execute("ALTER TABLE snapshots ADD COLUMN venue_rates TEXT")
-    if "asset_type" not in cols:
-        c.execute("ALTER TABLE snapshots ADD COLUMN asset_type TEXT DEFAULT 'crypto'")
+    c.execute("ALTER TABLE snapshots ADD COLUMN IF NOT EXISTS venue_rates TEXT")
+    c.execute("ALTER TABLE snapshots ADD COLUMN IF NOT EXISTS asset_type TEXT DEFAULT 'crypto'")
 
-    c.execute("PRAGMA table_info(running_trades)")
-    rt_cols = [row[1] for row in c.fetchall()]
-    if "long_coins" not in rt_cols:
-        c.execute("ALTER TABLE running_trades ADD COLUMN long_coins REAL DEFAULT 0.0")
-    if "short_coins" not in rt_cols:
-        c.execute("ALTER TABLE running_trades ADD COLUMN short_coins REAL DEFAULT 0.0")
-    if "user_id" not in rt_cols:
-        c.execute("ALTER TABLE running_trades ADD COLUMN IF NOT EXISTS user_id INTEGER")
+    c.execute("ALTER TABLE running_trades ADD COLUMN IF NOT EXISTS long_coins DOUBLE PRECISION DEFAULT 0.0")
+    c.execute("ALTER TABLE running_trades ADD COLUMN IF NOT EXISTS short_coins DOUBLE PRECISION DEFAULT 0.0")
+    c.execute("ALTER TABLE running_trades ADD COLUMN IF NOT EXISTS user_id INTEGER")
 
     c.execute("""
         CREATE TABLE IF NOT EXISTS users (
@@ -179,9 +170,7 @@ SESSION_DAYS = 14
 
 
 def _db_conn():
-    conn = sqlite3.connect(DB_PATH, timeout=30.0)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return get_db()
 
 def hash_password(password: str) -> str:
     salt = secrets.token_hex(16)
@@ -768,8 +757,8 @@ def update_all_data():
         all_coins.update(v_data.keys())
 
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
+    conn = get_db()
+c = conn.cursor()
 
     for coin in all_coins:
         if not coin:
@@ -1053,23 +1042,26 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
     if len(active_set) < 2:
         return [], "Bitte mindestens 2 Boersen aktivieren"
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db()
     c = conn.cursor()
     c.execute("SELECT DISTINCT timestamp FROM snapshots ORDER BY id DESC LIMIT 1")
     row = c.fetchone()
     if not row:
+        c.close()
         conn.close()
         return [], "Noch keine Daten"
 
-    latest_ts = row[0]
-    c.execute("SELECT * FROM snapshots WHERE timestamp = ?", (latest_ts,))
+    latest_ts = row["timestamp"]
+    c.execute("SELECT * FROM snapshots WHERE timestamp = %s", (latest_ts,))
     latest_rows = c.fetchall()
+    c.close()
+    conn.close()
 
     candidates = []
     seen_coins = set()
     mcap_map = get_market_caps_by_symbol()
     for r in latest_rows:
-        coin = r[2]
+        coin = r["coin"]
         mcap = mcap_map.get(coin)
         if mcap is None or float(mcap) < 50_000_000:
             continue
@@ -1158,12 +1150,13 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
 
 
 def evaluate_running_trades():
-    conn = sqlite3.connect(DB_PATH, timeout=30.0)
+    conn = get_db()
     c = conn.cursor()
     c.execute("SELECT id, coin, long_venue, short_venue, long_coins, short_coins, created_at FROM running_trades ORDER BY id DESC")
     trades = c.fetchall()
 
     if not trades:
+        c.close()
         conn.close()
         return []
 
@@ -1171,21 +1164,32 @@ def evaluate_running_trades():
     ts_row = c.fetchone()
     latest_by_coin = {}
     if ts_row:
-        c.execute("SELECT coin, venue_rates, long_venue, long_apr, short_venue, short_apr FROM snapshots WHERE timestamp = ?", (ts_row[0],))
+        c.execute("SELECT coin, venue_rates, long_venue, long_apr, short_venue, short_apr FROM snapshots WHERE timestamp = %s", (ts_row["timestamp"],))
         for r in c.fetchall():
-            latest_by_coin[r[0]] = r
+            latest_by_coin[r["coin"]] = r
+    c.close()
+    conn.close()
 
     evaluated = []
-    for t_id, coin, long_v, short_v, long_coins, short_coins, created_at in trades:
-        l_qty = float(long_coins or 0.0)
-        s_qty = float(short_coins or 0.0)
+    for t in trades:
+        t_id = t["id"]
+        coin = t["coin"]
+        long_v = t["long_venue"]
+        short_v = t["short_venue"]
+        l_qty = float(t["long_coins"] or 0.0)
+        s_qty = float(t["short_coins"] or 0.0)
+        created_at = t["created_at"]
         snap = latest_by_coin.get(coin)
         long_apr = None
         short_apr = None
         coin_price = 0.0
 
         if snap:
-            _, v_json, l_leg, l_apr_leg, s_leg, s_apr_leg = snap
+            v_json = snap["venue_rates"]
+            l_leg = snap["long_venue"]
+            l_apr_leg = snap["long_apr"]
+            s_leg = snap["short_venue"]
+            s_apr_leg = snap["short_apr"]
             if v_json:
                 try:
                     v_map = json.loads(v_json)
@@ -1319,34 +1323,35 @@ def parse_utc_timestamp(ts_str: Optional[str]) -> Optional[datetime]:
 
 
 def get_closed_trades(limit: int = 30):
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db()
     c = conn.cursor()
     c.execute('''
         SELECT id, coin, long_venue, short_venue, coins_per_leg, total_coins, total_usd,
                started_at, stopped_at, duration_str, last_net_apr, last_24h_usd, est_earned_usd, created_at
         FROM closed_trades
         ORDER BY id DESC
-        LIMIT ?
+        LIMIT %s
     ''', (limit,))
     rows = c.fetchall()
+    c.close()
     conn.close()
 
     return [
         {
-            "id": r[0],
-            "coin": r[1],
-            "long_venue": r[2],
-            "short_venue": r[3],
-            "coins_per_leg": r[4],
-            "total_coins": r[5],
-            "total_usd": r[6],
-            "started_at": r[7],
-            "stopped_at": r[8],
-            "duration_str": r[9],
-            "last_net_apr": r[10],
-            "last_24h_usd": r[11],
-            "est_earned_usd": r[12],
-            "created_at": r[13],
+            "id": r["id"],
+            "coin": r["coin"],
+            "long_venue": r["long_venue"],
+            "short_venue": r["short_venue"],
+            "coins_per_leg": r["coins_per_leg"],
+            "total_coins": r["total_coins"],
+            "total_usd": r["total_usd"],
+            "started_at": r["started_at"],
+            "stopped_at": r["stopped_at"],
+            "duration_str": r["duration_str"],
+            "last_net_apr": r["last_net_apr"],
+            "last_24h_usd": r["last_24h_usd"],
+            "est_earned_usd": r["est_earned_usd"],
+            "created_at": r["created_at"],
         }
         for r in rows
     ]
@@ -1399,29 +1404,29 @@ def add_running(trade: RunningTradeIn, user: dict = Depends(get_current_user)):
     s_qty = max(float(trade.short_coins or 0.0), 0.0)
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
-    conn = sqlite3.connect(DB_PATH, timeout=30.0)
-    conn.execute("PRAGMA busy_timeout = 30000;")
+    conn = get_db()
     c = conn.cursor()
     c.execute(
-            "SELECT id, long_coins, short_coins FROM running_trades WHERE user_id = ? AND coin = ? AND long_venue = ? AND short_venue = ?",
-            (user["id"], coin, trade.long_venue, trade.short_venue)
-        )
+        "SELECT id, long_coins, short_coins FROM running_trades WHERE user_id = %s AND coin = %s AND long_venue = %s AND short_venue = %s",
+        (user["id"], coin, trade.long_venue, trade.short_venue)
+    )
     existing = c.fetchone()
     if existing:
-        new_l = l_qty if l_qty > 0 else float(existing[1] or 0.0)
-        new_s = s_qty if s_qty > 0 else float(existing[2] or 0.0)
+        new_l = l_qty if l_qty > 0 else float(existing["long_coins"] or 0.0)
+        new_s = s_qty if s_qty > 0 else float(existing["short_coins"] or 0.0)
         c.execute(
-            "UPDATE running_trades SET long_coins = ?, short_coins = ? WHERE id = ?",
-            (new_l, new_s, existing[0])
+            "UPDATE running_trades SET long_coins = %s, short_coins = %s WHERE id = %s",
+            (new_l, new_s, existing["id"])
         )
     else:
         c.execute('''
-                INSERT INTO running_trades (coin, long_venue, short_venue, long_coins, short_coins, created_at, user_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            ''', (coin, trade.long_venue, trade.short_venue, l_qty, s_qty, now_str, user["id"]))
-        conn.commit()
-        conn.close()
-        return {"status": "ok", "running": evaluate_running_trades()}
+            INSERT INTO running_trades (coin, long_venue, short_venue, long_coins, short_coins, created_at, user_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ''', (coin, trade.long_venue, trade.short_venue, l_qty, s_qty, now_str, user["id"]))
+    conn.commit()
+    c.close()
+    conn.close()
+    return {"status": "ok", "running": evaluate_running_trades()}
 
 
 @app.put("/api/running/position")
@@ -1430,17 +1435,17 @@ def update_running_position(pos: RunningPositionUpdate, user: dict = Depends(get
     l_qty = max(float(pos.long_coins or 0.0), 0.0)
     s_qty = max(float(pos.short_coins or 0.0), 0.0)
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db()
     c = conn.cursor()
     c.execute('''
         UPDATE running_trades
-        SET long_coins = ?, short_coins = ?
-        WHERE user_id = ? AND coin = ? AND long_venue = ? AND short_venue = ?
-        ''', (l_qty, s_qty, user["id"], coin, pos.long_venue, pos.short_venue))
+        SET long_coins = %s, short_coins = %s
+        WHERE user_id = %s AND coin = %s AND long_venue = %s AND short_venue = %s
+    ''', (l_qty, s_qty, user["id"], coin, pos.long_venue, pos.short_venue))
     conn.commit()
+    c.close()
     conn.close()
     return {"status": "ok", "running": evaluate_running_trades()}
-
 
 @app.delete("/api/running")
 def delete_running(coin: str, long_venue: str, short_venue: str, user: dict = Depends(get_current_user)):
@@ -1454,12 +1459,12 @@ def delete_running(coin: str, long_venue: str, short_venue: str, user: dict = De
         None
     )
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db()
     c = conn.cursor()
     c.execute(
-            "SELECT long_coins, short_coins, created_at FROM running_trades WHERE user_id = ? AND coin = ? AND long_venue = ? AND short_venue = ?",
-            (user["id"], target_coin, long_venue, short_venue)
-        )
+        "SELECT long_coins, short_coins, created_at FROM running_trades WHERE user_id = %s AND coin = %s AND long_venue = %s AND short_venue = %s",
+        (user["id"], target_coin, long_venue, short_venue)
+    )
     rt_row = c.fetchone()
 
     c.execute(
@@ -1516,10 +1521,11 @@ def delete_running(coin: str, long_venue: str, short_venue: str, user: dict = De
 
 @app.delete("/api/closed-trades/{trade_id}")
 def delete_closed_trade(trade_id: int, user: dict = Depends(get_current_user)):
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db()
     c = conn.cursor()
-    c.execute("DELETE FROM closed_trades WHERE id = ?", (trade_id,))
+    c.execute("DELETE FROM closed_trades WHERE id = %s", (trade_id,))
     conn.commit()
+    c.close()
     conn.close()
     return {"status": "ok", "closed_trades": get_closed_trades(30)}
 
