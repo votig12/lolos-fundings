@@ -1098,28 +1098,33 @@ if (logoutBtn) {
 
 let activeGroupMode = "ALL"; // ALL | CEX | DEX
 
+let isApplyingGroup = false;
+
 function applyGroupToChips(mode) {
-  const normalized = (mode || "ALL").toUpperCase();
-  let nextVenues = ALL_VENUES;
-  if (normalized === "CEX") nextVenues = [...CEX_VENUES];
-  if (normalized === "DEX") nextVenues = [...DEX_VENUES];
+  if (isApplyingGroup) return;
+  isApplyingGroup = true;
 
-  selectedVenues = [...nextVenues];
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(selectedVenues));
-  } catch (e) {}
+    const normalized = (mode || "ALL").toUpperCase();
+    let nextVenues = ALL_VENUES;
+    if (normalized === "CEX") nextVenues = [...CEX_VENUES];
+    if (normalized === "DEX") nextVenues = [...DEX_VENUES];
 
-  const warnEl = document.getElementById("warnMsg");
-  if (warnEl) warnEl.style.display = "none";
+    selectedVenues = [...nextVenues];
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(selectedVenues));
+    } catch (e) {}
 
-  if (typeof renderVenues === "function") {
-    renderVenues();
-  } else if (typeof renderChips === "function") {
-    renderChips();
-  }
+    const warnEl = document.getElementById("warnMsg");
+    if (warnEl) warnEl.style.display = "none";
 
-  if (typeof renderTable === "function") {
-    renderTable();
+    if (typeof renderVenues === "function") {
+      renderVenues();
+    } else if (typeof renderChips === "function") {
+      renderChips();
+    }
+  } finally {
+    isApplyingGroup = false;
   }
 }
 document.getElementById("venue-group-filters")?.addEventListener("click", (e) => {
