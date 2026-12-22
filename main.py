@@ -1067,8 +1067,6 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
     latest_ts = row["timestamp"]
     c.execute("SELECT * FROM snapshots WHERE timestamp = %s", (latest_ts,))
     latest_rows = c.fetchall()
-    c.close()
-    conn.close()
 
     candidates = []
     seen_coins = set()
@@ -1110,7 +1108,7 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
         s_ven = item["short_venue"]
         spread = item["spread"]
 
-        c.execute("SELECT * FROM snapshots WHERE coin = ? ORDER BY id DESC LIMIT 60", (coin,))
+        c.execute("SELECT * FROM snapshots WHERE coin = %s ORDER BY id DESC LIMIT 60", (coin,))
         raw_hist = c.fetchall()
 
         valid_hist = []
@@ -1158,9 +1156,9 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
         item["market_cap"] = _resolve_mcap(mcap_map, coin)
         results.append(item)
 
+    c.close()
     conn.close()
     return results, latest_ts
-
 
 def evaluate_running_trades():
     conn = get_db()
