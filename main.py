@@ -1495,7 +1495,7 @@ def delete_running(coin: str, long_venue: str, short_venue: str, user: dict = De
         )
 
     if rt_row:
-    if isinstance(rt_row, dict):
+        if isinstance(rt_row, dict):
         l_qty = float(rt_row.get("long_coins") or 0.0)
         s_qty = float(rt_row.get("short_coins") or 0.0)
         started_str = rt_row.get("created_at") or now_str
