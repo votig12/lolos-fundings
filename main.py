@@ -1046,7 +1046,7 @@ def get_latest_analyzed(selected_venues, sort_by="spread", sort_dir="desc", asse
 
     conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT DISTINCT timestamp FROM snapshots ORDER BY id DESC LIMIT 1")
+    c.execute("SELECT timestamp FROM snapshots ORDER BY id DESC LIMIT 1")
     row = c.fetchone()
     if not row:
         c.close()
