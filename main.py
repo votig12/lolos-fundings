@@ -899,8 +899,16 @@ def build_top_pairs_for_row(row, active_set, max_pairs=MAX_PAIRS_PER_COIN):
 
 
 def extract_specific_pair(row, active_set, target_long, target_short):
-    _, ts, coin, oi_legacy, spread_legacy, l_ven_legacy, l_apr_legacy, s_ven_legacy, s_apr_legacy, venue_rates_json = row[:10]
-    asset_type = row[10] if len(row) > 10 and row[10] else ("stock" if coin in STOCK_TICKERS else "crypto")
+    ts = row["timestamp"]
+    coin = row["coin"]
+    oi_legacy = row["oi_usd"]
+    spread_legacy = row["spread_apr"]
+    l_ven_legacy = row["long_venue"]
+    l_apr_legacy = row["long_apr"]
+    s_ven_legacy = row["short_venue"]
+    s_apr_legacy = row["short_apr"]
+    venue_rates_json = row["venue_rates"]
+    asset_type = row.get("asset_type") or ("stock" if coin in STOCK_TICKERS else "crypto")
 
     if venue_rates_json:
         try:
