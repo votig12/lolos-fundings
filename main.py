@@ -791,20 +791,20 @@ def update_all_data():
             pair_oi = venue_map[long_venue]["oi"] + venue_map[short_venue]["oi"]
 
             c.execute('''
-                INSERT INTO snapshots (timestamp, coin, oi_usd, spread_apr, long_venue, long_apr, short_venue, short_apr, venue_rates, asset_type)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ''', (
-                now_str,
-                coin,
-                pair_oi,
-                spread,
-                long_venue,
-                venue_map[long_venue]["apr"],
-                short_venue,
-                venue_map[short_venue]["apr"],
-                json.dumps(venue_map),
-                asset_type
-            ))
+            INSERT INTO snapshots (timestamp, coin, oi_usd, spread_apr, long_venue, long_apr, short_venue, short_apr, venue_rates, asset_type)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ''', (
+            now_str,
+            coin,
+            pair_oi,
+            spread,
+            long_venue,
+            venue_map[long_venue]["apr"],
+            short_venue,
+            venue_map[short_venue]["apr"],
+            json.dumps(venue_map),
+            asset_type
+        ))
 
     conn.commit()
     conn.close()
