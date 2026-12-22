@@ -260,7 +260,6 @@
       <button type="button" data-group="CEX" class="group-btn">CEX</button>
       <button type="button" data-group="DEX" class="group-btn">DEX</button>
     </div>
-    <div class="chip-list" id="venuesList"></div>
       <div class="chip-list" id="venuesList"></div>
       <div class="warn" id="warnMsg">Mindestens 2 Börsen müssen eingeschaltet bleiben.</div>
     </div>
@@ -1100,32 +1099,23 @@ if (logoutBtn) {
 let activeGroupMode = "ALL"; // ALL | CEX | DEX
 
 function applyGroupToChips(mode) {
-  const container = document.getElementById("venuesList");
-  if (!container) return;
+  let nextVenues = ALL_VENUES;
+  if (mode === "CEX") nextVenues = CEX_VENUES;
+  if (mode === "DEX") nextVenues = DEX_VENUES;
 
-  const chips = Array.from(container.querySelectorAll("button, .chip"))
-    .map((chip) => {
-      const label = (chip.textContent || "").replace(/[✓×]/g, "").trim();
-      const venue = Object.keys(VENUE_GROUPS).find((v) => label.startsWith(v));
-      const isActive =
-        chip.classList.contains("active") ||
-        chip.classList.contains("active-alt") ||
-        chip.getAttribute("aria-pressed") === "true" ||
-        (chip.textContent || "").includes("✓");
-      const shouldBeActive = mode === "ALL" || VENUE_GROUPS[venue] === mode;
-      return { chip, venue, isActive, shouldBeActive };
-    })
-    .filter((item) => item.venue);
+  selectedVenues = [...nextVenues];
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(selectedVenues));
+  } catch (e) {}
 
-  // 1. Erst Ziel-Börsen aktivieren
-  chips
-    .filter((item) => item.shouldBeActive && !item.isActive)
-    .forEach((item) => item.chip.click());
+  const warnEl = document.getElementById("warnMsg");
+  if (warnEl) warnEl.style.display = "none";
 
-  // 2. Danach nicht gewünschte Börsen deaktivieren
-  chips
-    .filter((item) => !item.shouldBeActive && item.isActive)
-    .forEach((item) => item.chip.click());
+  if (typeof renderVenues === "function") {
+    renderVenues();
+  } else if (typeof renderChips === "function") {
+    renderChips();
+  }
 }
 
 document.getElementById("venue-group-filters")?.addEventListener("click", (e) => {
