@@ -1111,22 +1111,10 @@ function applyGroupToChips(mode) {
   const warnEl = document.getElementById("warnMsg");
   if (warnEl) warnEl.style.display = "none";
 
-  if (typeof renderVenues === "function") renderVenues();
-  else if (typeof renderChips === "function") renderChips();
-
-  const container = document.getElementById("venuesList");
-  if (container) {
-    container.querySelectorAll("button, .chip").forEach((chip) => {
-      const label = (chip.textContent || "").replace(/[✓×]/g, "").trim();
-      const venue = ALL_VENUES.find((v) => label.startsWith(v));
-      if (!venue) return;
-
-      const isActive = selectedVenues.includes(venue);
-      chip.classList.toggle("active", isActive);
-      chip.classList.toggle("active-alt", isActive);
-      chip.setAttribute("aria-pressed", isActive ? "true" : "false");
-      chip.textContent = (isActive ? "✓ " : "") + venue;
-    });
+  if (typeof renderVenues === "function") {
+    renderVenues();
+  } else if (typeof renderChips === "function") {
+    renderChips();
   }
 }
 
