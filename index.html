@@ -1099,9 +1099,10 @@ if (logoutBtn) {
 let activeGroupMode = "ALL"; // ALL | CEX | DEX
 
 function applyGroupToChips(mode) {
+  const normalized = (mode || "ALL").toUpperCase();
   let nextVenues = ALL_VENUES;
-  if (mode === "CEX") nextVenues = CEX_VENUES;
-  if (mode === "DEX") nextVenues = DEX_VENUES;
+  if (normalized === "CEX") nextVenues = [...CEX_VENUES];
+  if (normalized === "DEX") nextVenues = [...DEX_VENUES];
 
   selectedVenues = [...nextVenues];
   try {
@@ -1116,6 +1117,11 @@ function applyGroupToChips(mode) {
   } else if (typeof renderChips === "function") {
     renderChips();
   }
+
+  if (typeof renderTable === "function") {
+    renderTable();
+  }
+}
 }
 
 document.getElementById("venue-group-filters")?.addEventListener("click", (e) => {
